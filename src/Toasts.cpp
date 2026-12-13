@@ -18,7 +18,7 @@ void NotifyKeyed(const char* key, const char* t, const char* m, int ms, Theme th
 	std::lock_guard<std::recursive_mutex> lock(c.mtx);
 	unsigned long long now = util::nowMs();
 
-	// 按消息长度估算尺寸（多行换行测量）
+	// 按消息长度估算尺寸（DWrite 换行测量）
 	auto measureToastSize = [&](const std::string& title, const std::string& msg,
 		int& outW, int& outH, bool& needsMultiLine) {
 		float scale = c.notifyStyle.scale * c.systemScale;
@@ -39,19 +39,7 @@ void NotifyKeyed(const char* key, const char* t, const char* m, int ms, Theme th
 		int msgLines = 1;
 		bool multi = false;
 		if (!wmsg.empty() && textW > 0) {
-			HDC screen = GetDC(nullptr); HDC dc = CreateCompatibleDC(screen);
-			HFONT font = CreateFontW(-fM, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-				DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-				CLEARTYPE_QUALITY, DEFAULT_PITCH,
-				util::fontNameW().c_str());
-			HGDIOBJ oldFont = SelectObject(dc, font);
-			RECT mtr = { 0, 0, textW, 100000 };
-			int height = DrawTextW(dc, wmsg.c_str(), -1, &mtr,
-				DT_WORDBREAK | DT_LEFT | DT_TOP | DT_NOPREFIX | DT_CALCRECT);
-			SelectObject(dc, oldFont); DeleteObject(font);
-			DeleteDC(dc); ReleaseDC(nullptr, screen);
-			int lineH = std::max(1, fM + fM / 2);
-			msgLines = std::max(1, (height + lineH / 2) / lineH);
+			msgLines = detail::draw::measureWrappedLines(msg, fM, textW);
 			if (msgLines > 1) {
 				multi = true;
 				int bigW = std::min(maxW, (int)(580 * scale));

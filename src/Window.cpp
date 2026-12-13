@@ -1,8 +1,10 @@
 // CClickGUI 窗口层：全屏分层覆盖窗口（逐像素 Alpha 点击穿透）、
-// 帧缓冲预乘 → UpdateLayeredWindow 呈现、按需重绘、生命周期与主循环。
+// GPU 渲染 → 脏区域读回 → UpdateLayeredWindow 呈现、
+// Per-Monitor V2 DPI 感知、按需重绘、生命周期与主循环。
 
 #include "Internal.h"
 #include "Util.h"
+#include "Rhi.h"
 
 #ifdef _MSC_VER
 #pragma comment(lib, "user32.lib")
@@ -12,22 +14,38 @@
 namespace cgui {
 namespace detail {
 
-// ----------------------------------------------------------------------------
-// Alpha 预乘（UpdateLayeredWindow 要求预乘格式）
-// ----------------------------------------------------------------------------
-void premultiply() {
-	GuiContext& c = ctx(); c.preFb.resize(c.fb.size());
-	for (size_t i = 0; i < c.fb.size(); ++i) {
-		unsigned int p = c.fb[i];
-		unsigned int a = CG_A(p);
-		unsigned int r = CG_R(p), g = CG_G(p), b = CG_B(p);
-		r = r * a / 255; g = g * a / 255; b = b * a / 255;
-		c.preFb[i] = CG_ARGB(a, r, g, b);
-	}
+namespace {
+
+// 包围盒合并（并集）
+void unionInto(c_rect& a, const c_rect& b) {
+	if (b.width() <= 0 || b.height() <= 0) return;
+	if (a.width() <= 0 || a.height() <= 0) { a = b; return; }
+	a.l = std::min(a.l, b.l); a.t = std::min(a.t, b.t);
+	a.r = std::max(a.r, b.r); a.b = std::max(a.b, b.b);
 }
 
+// 启用 Per-Monitor V2 DPI 感知（失败则回退系统感知）
+void enableDpiAwareness() {
+	if (SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) return;
+	SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE);
+	SetProcessDPIAware();
+}
+
+[[nodiscard]] float dpiScaleForWindow(HWND hwnd) {
+	UINT dpi = 0;
+	if (hwnd) dpi = GetDpiForWindow(hwnd);   // Win10 1607+
+	if (dpi == 0) {
+		HDC hdc = GetDC(nullptr);
+		if (hdc) { dpi = GetDeviceCaps(hdc, LOGPIXELSX); ReleaseDC(nullptr, hdc); }
+	}
+	if (dpi == 0) dpi = 96;
+	return dpi / 96.0f;
+}
+
+} // anonymous namespace
+
 // ----------------------------------------------------------------------------
-// 帧呈现：脏检查 → renderAll → premultiply → UpdateLayeredWindow
+// 帧呈现：脏检查 → GPU 渲染 → HLSL 后处理 → 脏区域读回 → UpdateLayeredWindow
 // ----------------------------------------------------------------------------
 void updateLayered() {
 	GuiContext& c = ctx();
@@ -50,14 +68,41 @@ void updateLayered() {
 	}
 	bool hasPendingAnim = (c.guiAnim > 0.001f && c.guiAnim < 0.999f) || (c.catSwitchT < 0.999f && c.catSwitchT > 0.001f);
 	bool guiDrawRequested = c.guiVisible || hasPendingAnim;
-	bool dirty = guiDrawRequested || hasToasts || c.editReq.pending || mouseMoved;
+	// 有可见内容时，启用的 HLSL pass（可能基于时间做动画）驱动逐帧重绘
+	bool dirty = guiDrawRequested || hasToasts || c.editReq.pending || mouseMoved
+		|| ((guiDrawRequested || hasToasts) && anyShaderPassEnabled());
 	if (!dirty) return;
 
 	std::lock_guard<std::recursive_mutex> lock(c.mtx);
 
+	if (!rhi::ensureSize(c.w, c.h)) return;
+	if (!rhi::beginFrame()) return;
+
+	// 着色器时间基准（背景 / 后处理共用）
+	float dtSec = c.animDt / 1000.0f;
+	if (dtSec <= 0.0f) dtSec = 0.016f;
+	if (dtSec > 0.25f) dtSec = 0.25f;
+	c.shaderClock += dtSec;
+
+	// 背景着色器：GUI 绘制前在 GPU 上绘制面板背景（极光等）
+	c_rect panel; float panelRad = 0.0f, openEase = 0.0f;
+	render::computePanelLayout(panel, panelRad, openEase);
+	rhi::setPanelInfo(panel, panelRad, openEase);
+	if (c.guiAnim > 0.001f) runBackgroundPass(c, panel, c.shaderClock, dtSec);
+
+	rhi::beginDraw();
 	render::renderAll();
-	RunPostShaders(c, c.animDt / 1000.0f);   // 后处理特效（直通 Alpha 帧缓冲上执行）
-	premultiply();
+	if (!rhi::endFrame()) return;
+
+	// GPU HLSL 后处理（直通 Alpha ping-pong，最终预乘回 RT0）
+	runShaderPasses(c, c.shaderClock, dtSec);
+
+	// 读回本帧与上一帧内容包围盒的并集（防止内容消失处残留旧像素）
+	c_rect readRegion = c.lastContentRect;
+	unionInto(readRegion, c.contentRect);
+	c.lastContentRect = c.contentRect;
+	if (readRegion.width() > 0 && readRegion.height() > 0)
+		rhi::readbackRegion(readRegion, c.preFb);
 
 	// 帧内容与鼠标均未变化则跳过呈现
 	static std::vector<unsigned int> s_lastFb;
@@ -132,25 +177,19 @@ bool ensureWindow() {
 
 	c.w = w;
 	c.h = h;
-	c.fb.resize((size_t)w * h, 0);
 	c.preFb.resize((size_t)w * h, 0);
 	c.clipRect = c_rect(0, 0, w - 1, h - 1);
-
-	// DPI 缩放
-	{
-		HDC hdc = GetDC(nullptr);
-		if (hdc) {
-			int dpi = GetDeviceCaps(hdc, LOGPIXELSX);
-			ReleaseDC(nullptr, hdc);
-			if (dpi > 0) c.systemScale = dpi / 96.0f;
-		}
-	}
+	c.lastContentRect = c_rect(0, 0, 0, 0);
 
 	c.hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
 		L"CClickGuiOverlay", L"CClickGUI", WS_POPUP,
 		workArea.left, workArea.top, w, h,
 		nullptr, nullptr, wc.hInstance, nullptr);
 	if (!c.hwnd) return false;
+
+	// Per-Monitor V2：按窗口所在显示器 DPI 缩放
+	c.systemScale = dpiScaleForWindow(c.hwnd);
+
 	ShowWindow(c.hwnd, SW_SHOWNOACTIVATE);
 	SetWindowPos(c.hwnd, HWND_TOPMOST, workArea.left, workArea.top, w, h, SWP_SHOWWINDOW | SWP_NOACTIVATE);
 	return true;
@@ -162,6 +201,7 @@ bool ensureWindow() {
 // 公开 API：生命周期
 // ============================================================================
 bool InitGui(int w, int h) {
+	detail::enableDpiAwareness();
 	RegisterCoreFeatures();
 	detail::StartHotkeyThread();
 	auto& c = detail::ctx();
@@ -179,19 +219,15 @@ bool InitGui(int w, int h) {
 		if (h <= 0) h = 1080;
 	}
 
+	// GPU 后端（D3D11 硬件 → WARP 回退）
+	if (!detail::rhi::init()) return false;
+	// 注册内置极光背景（用户可用 SetBackgroundShader 替换）
+	detail::registerBuiltinBackgroundShader();
 	c.w = w;
 	c.h = h;
-	c.fb.resize((size_t)w * h, 0);
 	c.preFb.resize((size_t)w * h, 0);
 	c.clipRect = c_rect(0, 0, w - 1, h - 1);
-	{
-		HDC hdc = GetDC(nullptr);
-		if (hdc) {
-			int dpi = GetDeviceCaps(hdc, LOGPIXELSX);
-			ReleaseDC(nullptr, hdc);
-			if (dpi > 0) c.systemScale = dpi / 96.0f;
-		}
-	}
+	c.systemScale = detail::dpiScaleForWindow(nullptr);
 
 	detail::initialized() = true;
 	c.init = true;
@@ -202,8 +238,9 @@ void ShutdownGui() {
 	detail::exitSearchMode();
 	detail::StopHotkeyThread();
 	auto& c = detail::ctx(); HWND hwnd = nullptr;
-	{ std::lock_guard<std::recursive_mutex> lock(c.mtx); hwnd = c.hwnd; c.hwnd = nullptr; c.init = false; c.fb.clear(); c.preFb.clear(); }
+	{ std::lock_guard<std::recursive_mutex> lock(c.mtx); hwnd = c.hwnd; c.hwnd = nullptr; c.init = false; c.preFb.clear(); }
 	if (hwnd) DestroyWindow(hwnd);
+	detail::rhi::shutdown();
 	detail::initialized() = false;
 }
 

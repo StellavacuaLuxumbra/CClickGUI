@@ -1,21 +1,33 @@
 # CClickGUI
 
-> 当前版本：**1.1.0** · [更新日志](CHANGELOG.md)
+> 当前版本：**3.0.0 「NOVA」** · [更新日志](CHANGELOG.md)
 
-C++ 开发的 Windows ClickGUI 框架（Win32，无第三方依赖）。
+现代化 C++20 ClickGUI 框架（Win32，GPU 渲染，无第三方依赖），提取自 **LuxumbraCilent 3.0** 的 ClickGUI 子系统并重构为独立框架。
 
-现代化 C++ ClickGUI 框架（Win32，无第三方依赖），提取自 **LuxumbraCilent 3.0** 的 ClickGUI 子系统并重构为独立框架。
+3.0 是一次**彻底重新设计**：新的 NOVA 界面语言、侧栏品牌区、滑轨分类导航、
+大标题工作区、玻璃模块卡片、设置井与全新的 GPU 动态背景，几乎重写了整个视觉层。
 
 ## 特性
 
-- **零依赖**：纯 Win32 —— 分层窗口（`WS_EX_LAYERED`，逐像素 Alpha、透明区域自动点击穿透）+ 软件光栅化渲染（CPU 帧缓冲 + GDI 文字），不需要任何图形库。
-- **完整控件集**：功能开关（动画滑块）、可拖拽数值滑条（Int/Float，按 step 量化）、下拉选择框（浮层 + 悬停高亮）、颜色选择（设置名含 `色` / `RGB` 即识别，弹出系统取色器）、文本编辑（双击弹框）、分页设置、子功能嵌套、每功能独立快捷键（左键绑定 / 右键清除）。
-- **现代交互**：面板标题栏拖拽移动、分类栏 / 功能列表滚轮 + 可拖拽滚动条、原地键入搜索框（支持中文输入法，实时过滤，ESC 清空 / Enter 确认）、悬停描述提示。
-- **全套动画**：面板开合缩放、分类切换滑动指示条、行展开裁剪动画、开关滑块、Toast 进出场 / 内容交叉淡入 / 槽位平滑下移。
+- **GPU 渲染**：Direct3D 11 + Direct2D / DirectWrite —— 硬件加速绘图、高质量抗锯齿文字（含 CJK 回退），无硬件加速时自动回退 WARP 软件光栅化。全部依赖均为 Windows 系统组件（D3D11 / D2D1 / DWrite / d3dcompiler_47），零第三方库。
+- **NOVA 界面**：256px 品牌侧栏（Logo + 版本徽标 + 分类滑轨 + 状态卡）、大标题工作区、
+  搜索胶囊、模块卡片（图标块 / 状态胶囊 / 开关 / 展开箭头）、玻璃设置井、渐变滑条
+  与键帽风格快捷键、底部状态栏。所有尺寸 / 字号 / 间距随 DPI 与面板缩放统一计算。
+- **着色器背景**：内置「NOVA」动态背景（HLSL：轨道光团 + 极光丝带 + 玻璃高光 +
+  颗粒 + 鼠标聚光），`SetBackgroundShader` 可整体替换；背景在 GUI 绘制前于 GPU 上
+  渲染，自动按面板圆角裁剪。着色器可读取 `cguiMouse` 做鼠标响应。
+- **分层窗口**：`WS_EX_LAYERED` 逐像素 Alpha，透明区域自动点击穿透；GPU 渲染结果按脏区域读回呈现，动画着色器驱动逐帧重绘。
+- **现代 Shader**：HLSL 全屏后处理管线（`D3DCompile` 运行时编译 `ps_4_0`），`AddShaderPass` 注册任意自定义全屏着色器，多个 pass 按注册顺序串接，管线自动处理 Alpha 预乘转换。
+- **完整控件集**：功能开关（动画滑块）、可拖拽数值滑条（Int/Float，按 step 量化）、下拉选择框（浮层 + 悬停高亮）、颜色选择（设置名含 `色` / `RGB` / `color` 即识别，弹出系统取色器）、文本编辑（双击弹框）、分页设置、子功能嵌套、每功能独立快捷键（左键绑定 / 右键清除）。
+- **现代交互**：标题区域 / 顶部把手拖拽移动、分类滑轨与功能列表滚轮 + 可拖拽滚动条、
+  原地搜索（`Ctrl+K` 聚焦，实时过滤，`ESC` 清空，内置清除按钮）、
+  点击卡片开关、点击箭头展开设置、悬停描述提示。
+- **全套动画**：面板开合缩放、分类滑块平滑移动、行展开裁剪动画、开关滑块、Toast 进出场 / 内容交叉淡入 / 底部向上堆叠。
+- **高 DPI**：Per-Monitor V2 DPI 感知，`WM_DPICHANGED` 跟随显示器 DPI 变化重建。
 - **数据模型**：`Feature`（功能）+ `Setting`（Bool/Int/Float/String/Select）+ `Registry`（分类自动聚合），`onEnable` / `onDisable` / `onTick` 回调，可选独立 worker 线程或 UI 线程驱动。
 - **全局热键**：message-only 窗口 + `RegisterHotKey`（须带修饰键），默认 `Alt+C` 呼出面板。
 - **配置持久化**：INI 风格文本（`名称.enabled` / `名称.setting.设置名=值`），可开启变更自动保存。
-- **Toast 通知**：右上角滑入、按内容自适应尺寸、同 key 去重更新。
+- **Toast 通知**：右下角滑入、按内容自适应尺寸、主题色图标 / 生命周期进度线、同 key 去重更新。
 
 ## 快速开始
 
@@ -42,13 +54,59 @@ int main() {
 }
 ```
 
+### 注册 HLSL 后处理着色器
+
+```cpp
+static const char* kTint = R"(
+// 已由管线注入：InputTexture/InputSampler/CguiPerFrame/SampleInput 等
+float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target {
+    float4 c = SampleInput(uv);
+    if (c.a <= 0.001) return c;
+    return float4(c.r * 0.9, c.g * 0.8, c.b, c.a);   // 淡紫色调
+}
+)";
+
+if (!AddShaderPass("淡紫", kTint, true))          // 注册并立即编译
+    printf("编译失败：%s\n", GetShaderPassError("淡紫").c_str());
+SetShaderPassEnabled("淡紫", false);              // 运行时开关
+```
+
+shader 编写约定（详见 [include/CClickGUI.h](include/CClickGUI.h)）：
+输入为整帧 GUI（直通 Alpha）；输出同样要求直通 Alpha，管线负责最终预乘。
+可用内置辅助：`SampleInput(uv)`、`cguiInRegion(pixelPos)`、`cguiPremultiply/Unpremultiply`。
+
+### 替换背景着色器
+
+内置「NOVA」动态背景默认启用。可用任意 HLSL 替换（可拿到面板几何 `cguiPanel` /
+`cguiPanel2` 做圆角裁剪，`cguiMouse` 做鼠标响应）：
+
+```cpp
+SetBackgroundShaderFile("shaders/aurora.hlsl");   // 从文件加载（推荐，便于调参）
+// 或 SetBackgroundShader(myHlslSource);          // 直接传源码
+SetBackgroundShaderEnabled(false);               // 临时关闭 → 回到深色玻璃面板
+ClearBackgroundShader();                         // 彻底移除
+```
+
+[shaders/](shaders) 目录提供可直接使用的示例：`aurora.hlsl`（NOVA 背景）、
+`template.hlsl`（模板，含全部注入符号说明）。
+
+### 网页设计预览
+
+`design/nova-demo.html` 是 NOVA 视觉的可交互网页原型（无依赖，直接打开即可），
+用于在把设计落到 C++ 之前快速查看布局、配色、动画与交互。
+
 ## 构建
+
+系统要求：Windows 10+（Per-Monitor V2 DPI），编译器需支持 C++20。
 
 方式一：快速构建脚本（MinGW g++，推荐本机使用）：
 
 ```bat
 build.bat D:\mingw64\bin\g++.exe
 ```
+
+产物为 `build\cgu_demo.exe`：已静态链接 MinGW 运行时，**单文件即可分发**，
+双击启动后按 `Alt+C` 呼出面板。
 
 方式二：CMake（适合 MSVC / CI / ASCII 路径环境）：
 
@@ -61,7 +119,8 @@ cmake --build build --config Release
 仅 MinGW g++ 亦可：
 
 ```bash
-g++ -std=c++17 -O2 -Iinclude src/*.cpp examples/Demo.cpp -o demo.exe -lgdi32 -luser32 -lcomdlg32
+g++ -std=c++20 -O2 -static -Iinclude src/*.cpp examples/Demo.cpp -o demo.exe \
+    -lgdi32 -luser32 -lcomdlg32 -ld3d11 -ldxgi -ld2d1 -ldwrite -ld3dcompiler -ldxguid
 ```
 
 > 注意：`mingw32-make` 无法处理含中文的工程路径（如 `F:\项目\...`），
@@ -81,7 +140,7 @@ powershell -ExecutionPolicy Bypass -File release.ps1
 并按当前头文件版本号生成发布包：
 
 ```
-dist/CClickGUI-1.1.0-win64-mingw.zip
+dist/CClickGUI-3.0.0-win64-mingw.zip
 dist/SHA256SUMS.txt
 ```
 
@@ -92,14 +151,16 @@ dist/SHA256SUMS.txt
 | 操作 | 行为 |
 |---|---|
 | `Alt+C`（可改） | 呼出 / 关闭面板 |
-| 左键功能行 | 启用 / 禁用功能 |
-| 右键功能行 | 展开 / 收起设置 |
+| 左键模块卡片 | 启用 / 禁用功能 |
+| 点击卡片右侧箭头 | 展开 / 收起设置 |
+| 右键模块卡片 | 展开 / 收起设置（快捷方式） |
 | 拖拽滑条 | 连续调整数值（按 step 量化） |
 | 双击数值 / 文本 | 弹框精确输入 |
-| 设置名含「色/RGB」 | 点击弹系统取色器 |
+| 设置名含「色/RGB/color」 | 点击弹系统取色器 |
 | 点击快捷键行 / 右键 | 绑定组合键 / 清除 |
-| 搜索框点击后键入 | 实时过滤（Enter 确认，ESC 清空） |
-| 标题栏拖拽 / 滚轮 | 移动面板 / 滚动列表 |
+| 搜索框点击 / `Ctrl+K` | 聚焦搜索（实时过滤，`ESC` 清空，× 清除） |
+| 标题区域 / 顶部把手拖拽 | 移动面板 |
+| 滚轮 | 滚轮位于分类栏时滚动分类，否则滚动功能列表 |
 
 ## 目录结构
 
@@ -107,15 +168,37 @@ dist/SHA256SUMS.txt
 include/CClickGUI.h   公开 API（唯一对外头文件）
 src/Internal.h        内部：GuiContext 状态 + detail 声明
 src/Util.h            内部：混色 / 缓动 / 编码 / 计时工具
+src/Rhi.h/Rhi.cpp     GPU 后端：D3D11 设备 / D2D 目标 / DWrite / 读回
 src/Core.cpp          Registry / Feature 生命周期 / GUI 显隐 / 样式
-src/Draw.cpp          软件光栅绘图基元（含 GDI 文字混合）
+src/Draw.cpp          GPU 绘图基元（D2D 圆角矩形 / 渐变 / DWrite 文字）
+src/Shaders.cpp       HLSL 着色器管线（NOVA 背景 + 后处理，运行时编译）
 src/Anim.cpp          动画推进
-src/Render.cpp        主面板 / 功能行 / 下拉浮层 / Toast 渲染
+src/Render.cpp        NOVA 布局 / 侧栏 / 卡片 / 设置井 / Toast 渲染
 src/Input.cpp         点击命中分发 / 拖拽 / 滚动 / 搜索键盘输入
-src/Dialogs.cpp       输入框 / 取色器 / 快捷键捕获对话框
-src/Window.cpp        分层窗口 / UpdateLayeredWindow / Tick
+src/Dialogs.cpp       输入框 / 取色器 / 快捷键绑定工具
+src/Window.cpp        分层窗口 / GPU 呈现 / Tick / Per-Monitor DPI
 src/Hotkeys.cpp       全局热键线程
 src/Config.cpp        配置保存 / 加载 / 自动保存
 src/Toasts.cpp        Toast 通知
-examples/Demo.cpp     演示程序
+shaders/              HLSL 示例（aurora.hlsl / sweep.hlsl / edge_glow.hlsl / template.hlsl）
+design/nova-demo.html NOVA 视觉的可交互网页原型
+examples/Demo.cpp     演示程序（含 HLSL shader 示例）
 ```
+
+## 从 2.x 升级
+
+- **公开 API 不变**：`InitGui` / `Tick` / `Feature` / `Setting` / `Registry` / 热键 /
+  配置 / 着色器接口保持兼容，现有集成代码无需修改。
+- 视觉层整体替换为 NOVA；默认面板尺寸、布局、配色、字体层级与 Toast 位置
+  （右上 → 右下）发生变化。若有依赖旧布局坐标的外部代码，请改用公开的
+  `Feature` / `Setting` 数据接口。
+- 背景着色器新增 `cguiMouse` 注入符号；旧背景 shader 仍可直接使用（忽略该字段即可）。
+- 面板阴影改为向外扩散的环形阴影，半透明背景不再被阴影压暗。
+- 快速构建默认 `-static` 静态链接，产物为单文件 exe。
+
+## 从 1.x 升级
+
+- 旧版 `AddPostShader` / `RegisterBuiltinEffects` 已移除，请改用 `AddShaderPass`（HLSL 源码）。
+- 内置「特效」分类预设（发光/扫描线/噪点/色差/暗角/波浪/像素化）已全部删除。
+- 渲染后端由 CPU 软件光栅化改为 GPU（D3D11），`Tick()` 主循环与其余 API 保持不变。
+- 需 C++20 编译器，系统要求 Windows 10+。

@@ -1,5 +1,109 @@
 # 更新日志
 
+## 3.0.0 — 2026-12-13 「NOVA」
+
+### 彻底重新设计
+
+- **NOVA 视觉语言**：整个面板结构重做，不再沿用旧版“顶部标题 + 左侧分类 + 右侧列表”的
+  简单布局：
+  - 224–256px 品牌侧栏：渐变 Logo、`CClickGUI` / `NOVA` 徽标、版本行、
+    分类滑轨导航（序号 + 分类色点 + 计数胶囊 + 滑动选中块）、底部 D3D11 / 热键状态卡。
+  - 主工作区：`WORKSPACE / 01` 眉题、27px 大标题、模块 / 启用计数、搜索胶囊、
+    独立关闭按钮、渐变分隔线。
+  - 模块卡片：38px 图标块、名称 / 描述、`ON/OFF` 状态胶囊、动画开关、展开箭头；
+    启用时带分类色薄雾与左侧发光条；悬停抬升 + 边框提亮。
+  - 设置井：分页页签、毛玻璃内嵌面板、与图标相连的引导线；Bool 使用迷你开关，
+    滑条带渐变填充 / 发光手柄 / 数值，Select 为圆角胶囊，Color 为色块 + HEX，
+    快捷键为键帽样式。
+  - 底部状态栏：悬停描述 / 搜索提示 + `NOVA ENGINE` 签名。
+- **NOVA 动态背景**：内置背景重写为深空网格光晕：
+  - 4 个轨道光团（紫罗兰 / 天青 / 品红 / 青绿）+ 2 条极光丝带 + 斜扫柔光 +
+    颗粒 + 顶部玻璃高光 + 边缘暗角。
+  - **鼠标聚光**：新增 `cguiMouse` 注入符号（xy=像素坐标，z=是否在面板内），
+    背景会随鼠标产生柔和光斑。
+  - 深色玻璃遮罩 + 侧栏压暗，保证极光可见的同时维持文字对比度。
+- **统一布局系统**：新增 `detail::computeLayout()` 与 `GuiLayout`，渲染、命中、
+  滚动、分类可见性、滑条轨道全部共用同一份几何，避免旧版两套常量漂移。
+- **阴影修复**：`drawSoftShadow` 从“实心多层填充”改为“向外扩散的环形阴影”，
+  不再把半透明面板 / 卡片内部压暗——这是旧版极光背景偏暗的根因。
+- **Toast 重做**：改为右下角向上堆叠，主题色图标块、底部生命周期进度线、
+  新的玻璃渐变与描边；同 key 更新与交叉淡入逻辑保留。
+- **快捷键捕获浮层重做**：`KEY` 图标块、目标模块名、居中键帽、说明文字、
+  红色渐变取消按钮，与 NOVA 完全统一。
+- **下拉浮层重做**：圆角玻璃面板、主题色选中项、悬停高亮。
+
+### 新增 / 改进
+
+- 搜索支持 `Ctrl+K` 聚焦、内置 × 清除按钮、匹配名称 / 描述 / 设置项 / 分类。
+- 新增公开视觉组件所需的内部绘图基元：`drawLine`、半粗体字重、文字格式缓存扩大。
+- D2D 绘制裁剪现在会与逻辑裁剪区求交，列表滚动与展开动画不再溢出到面板其他区域。
+- 演示程序默认只启用 NOVA 背景；扫描光带后处理仍注册但默认关闭。
+- 快速构建默认 `-static`：`build\cgu_demo.exe` 为可独立分发的单文件。
+- 新增可交互网页原型 `design/nova-demo.html`。
+
+### 兼容性
+
+- 公开 API（生命周期 / Feature / Setting / Registry / 热键 / 配置 / 着色器）
+  保持兼容；旧背景 shader 可继续使用，新增的 `cguiMouse` 可忽略。
+- 默认布局尺寸、配色、Toast 锚点（右上 → 右下）变化。
+- 版本号提升至 `3.0.0`；C++20 / Windows 10+ 要求不变。
+
+## 2.0.0 — 2026-12-05
+
+### 重大变更（破坏性）
+
+- **GPU 渲染后端**：渲染层整体重写为 Direct3D 11 + Direct2D / DirectWrite。
+  - 不再使用 CPU 软件光栅化帧缓冲与 GDI 文字，绘图与文字全部 GPU 加速。
+  - 无硬件加速环境（远程桌面 / 虚拟机）自动回退 WARP 软件光栅化。
+  - 仍为分层窗口逐像素 Alpha，透明区域点击穿透行为不变。
+  - GPU 渲染结果按内容包围盒读回呈现（`UpdateLayeredWindow`），
+    并集上一帧区域避免残留。
+- **现代 Shader 管线**：新的 HLSL 全屏后处理 API（`D3DCompile` 运行时编译 `ps_4_0`）：
+  - `AddShaderPass(name, hlslSource, enabled)` — 注册即编译，返回编译结果。
+  - `SetShaderPassSource` / `RemoveShaderPass` / `SetShaderPassEnabled` /
+    `HasShaderPass` / `IsShaderPassEnabled` / `GetShaderPassNames` / `GetShaderPassError`。
+  - 多个 pass 按注册顺序串接，输入 / 输出为直通 Alpha，
+    管线自动完成预乘 ↔ 直通转换；内置 `SampleInput` / `cguiInRegion` 等辅助函数。
+  - 设备丢失（TDR）自动重建并重编译全部着色器。
+- **移除旧特效系统**：删除 `PostShader` CPU 回调接口、`effects::RegisterBuiltinEffects`
+  与全部内置预设特效（发光/扫描线/噪点/色差/暗角/波浪/像素化），
+  「特效」分类 Feature 不再注册。
+
+### 新增
+
+- **着色器背景**：GUI 绘制前在 GPU 上渲染面板背景，内置「极光」动态背景默认启用：
+  - `SetBackgroundShader` / `SetBackgroundShaderFile` / `ClearBackgroundShader` /
+    `SetBackgroundShaderEnabled` / `IsBackgroundShaderEnabled` / `GetBackgroundShaderError`。
+  - 着色器通过 `cguiPanel` / `cguiPanel2` 获得面板几何（矩形 / 圆角 / 开合进度），
+    自动按圆角裁剪；输出直通 Alpha，管线自动预乘。
+  - 启用背景 / 后处理着色器时驱动逐帧重绘，保证时间动画流畅。
+- **窗口样式全面升级**：玻璃质感渐变面板（顶部高光 + 主题描边）、标题强调光点、
+  渐变功能卡片 + 启用状态强调条、渐变滑条与发光手柄、渐变搜索框、同风格 Toast 与
+  快捷键捕获浮层。
+- **快捷键捕获现代化**：移除旧 Win32 模态对话框，改为面板内 GPU 渲染的模态浮层
+  （全屏遮罩、ESC / 点击遮罩取消、捕获期间忽略全局热键、失去焦点自动放弃）。
+- `shaders/` 示例目录：`aurora.hlsl`（极光背景）、`sweep.hlsl`、`edge_glow.hlsl`、
+  `template.hlsl`（含全部注入符号说明）。
+- 公开 API 新增 `AddShaderPassFile`（从 .hlsl 文件加载后处理着色器）。
+- 示例程序默认加载 `shaders/sweep.hlsl`（文件不存在时回退内嵌源码）。
+
+### 现代化
+
+- **C++20**：构建标准升级为 C++20（`c_rect` constexpr、`operator==`、`SettingValue`
+  constexpr 构造等）。
+- **API 现代化**：`Setting::*` 工厂、`Feature` 构造、`Registry::find`、
+  `Feature::findSetting` 等改用 `std::string_view`（现有 `const char*` / `std::string`
+  调用均不受影响）。
+- **Per-Monitor V2 DPI**：`SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)`，
+  处理 `WM_DPICHANGED` 跟随显示器 DPI 变化重建窗口与 GPU 缓冲；
+  缩放改用 `GetDpiForWindow`。
+- 系统要求提升至 **Windows 10+**（D3D11 / d3dcompiler_47 / Per-Monitor V2 均为系统组件）。
+
+### 构建
+
+- 链接库：`d3d11 dxgi d2d1 dwrite d3dcompiler dxguid`（MinGW / MSVC 一致）。
+- 示例程序新增 HLSL 边缘柔光着色器演示。
+
 ## 1.1.0 — 2026-11-08
 
 ### 修复

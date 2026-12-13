@@ -10,10 +10,10 @@
 #define NOMINMAX
 #endif
 #ifndef _WIN32_WINNT
-#define _WIN32_WINNT 0x0601
+#define _WIN32_WINNT 0x0A00   // Windows 10+（Per-Monitor V2 DPI / GetDpiForWindow）
 #endif
 #ifndef WINVER
-#define WINVER 0x0601
+#define WINVER 0x0A00
 #endif
 
 #include <windows.h>
@@ -34,7 +34,7 @@ struct GuiContext {
 	int selCat, scrollY, catScrollY;     // 当前分类索引 / 列表滚动偏移 / 分类栏滚动偏移
 	HWND hwnd;
 
-	std::vector<unsigned int> fb, preFb; // ARGB 帧缓冲 / 预乘 Alpha 帧缓冲
+	std::vector<unsigned int> preFb;     // 预乘 Alpha 帧缓冲（GPU 读回，UpdateLayeredWindow 呈现）
 
 	// ---- Toast 通知 ----
 	struct Toast {
@@ -57,9 +57,11 @@ struct GuiContext {
 			ToggleFeat, ExpandFeat, ToggleSetting, StepSetting,
 			CloseGui, CloseToast, SelectCat, CaptureShortcut,
 			DragPanel, PickColor, RestartFeat, PageSelect,
-			SearchBoxClick, ScrollBar, SelectDropdown, SelectOption, DragSlider
+			SearchBoxClick, ClearSearch, ScrollBar, SelectDropdown, SelectOption, DragSlider,
+			CancelHotkeyCapture, NoopHit
 		} type;
 		c_rect rect;
+		c_rect track;                    // DragSlider：精确滑轨（渲染时写入）
 		Feature* feat; Setting* set;
 		int dir; int toastId;
 		std::string pageName; int optionIndex;
@@ -96,7 +98,8 @@ struct GuiContext {
 	unsigned long long lastFrameTime;
 	unsigned long long lastTickTime;
 	c_rect clipRect;
-	c_rect contentRect;                  // 本帧非透明内容包围盒（后处理特效作用区域）
+	c_rect contentRect;                  // 本帧非透明内容包围盒（GPU 读回 + 后处理作用区域）
+	c_rect lastContentRect;              // 上一帧内容包围盒（与 contentRect 并集读回，避免残留）
 	float systemScale;
 
 	// ---- 原地搜索 ----
@@ -111,6 +114,7 @@ struct GuiContext {
 	float catSwitchT;
 	int prevSelCat;
 	float animDt;
+	float shaderClock = 0.0f;            // 后处理 / 背景着色器累计时间（秒）
 
 	// ---- Select 下拉框 ----
 	struct SelectDropdownState {
@@ -121,6 +125,12 @@ struct GuiContext {
 		int hoveredOption;
 		SelectDropdownState() : active(false), feat(nullptr), set(nullptr), hoveredOption(-1) {}
 	} selectDropdown;
+
+	// ---- 快捷键捕获浮层（面板内 GPU 渲染，替代旧 Win32 对话框）----
+	struct HotkeyCaptureState {
+		bool active = false;
+		Feature* target = nullptr;
+	} hotkeyCapture;
 
 	GuiContext() : w(0), h(0), init(false), guiVisible(false), selCat(0), scrollY(0), catScrollY(0), hwnd(nullptr),
 		nextId(1), draggingPanel(false), dragStartX(0), dragStartY(0), panelOffsetX(0), panelOffsetY(0),
@@ -139,21 +149,41 @@ CGUI_API bool& initialized();
 
 struct ThemeColor { unsigned int bg, panel, text, sub, accent, border; };
 
+// 主面板布局（渲染与输入共用，保证命中区域 / 滚动 / 裁剪完全一致）
+struct GuiLayout {
+	c_rect panel;
+	float radius = 0.0f;      // 面板圆角（px）
+	float openEase = 0.0f;    // 开合缓动 0..1
+	float s = 1.0f;           // 有效缩放（guiScale × DPI × 开合缩放）
+
+	c_rect sidebar, main, header, brand;
+	c_rect searchBox, closeBtn;
+	c_rect navClip;           // 分类导航可见区域
+	int navX = 0, navTop = 0, navW = 0, navItemH = 0, navGap = 0;
+
+	c_rect listClip;          // 功能列表可见区域
+	int listX = 0, listW = 0, listTop = 0;
+	int footerY = 0;          // 底部状态栏分隔线
+};
+CGUI_API GuiLayout computeLayout();
+
 // ---- util：纯工具（混色 / 编码 / 插值 / 时间）----
 namespace util {
 ThemeColor getTheme(Theme th, unsigned char alpha);
 std::wstring toWide(const std::string& s);
 }
 
-// ---- draw：软件光栅绘图基元（SDF 抗锯齿）----
+// ---- draw：GPU 绘图基元（D3D11 + Direct2D/DirectWrite）----
 namespace draw {
 void drawText(c_rect r, const std::string& text, unsigned int color, unsigned int align, int fontSize = 15, int weight = FW_NORMAL);
 void putPixel(int x, int y, unsigned int col);
 void fillRect(c_rect r, unsigned int col);
 void drawRect(c_rect r, unsigned int col, int w = 1);
-void drawRoundRect(c_rect r, int rad, unsigned int col);                       // 填充圆角矩形（SDF 抗锯齿）
-void strokeRoundRect(c_rect r, int rad, float thickness, unsigned int col);    // 圆角描边（SDF 抗锯齿）
-void drawSoftShadow(c_rect r, int rad, int blur, unsigned int col);            // 柔和投影（单次 SDF 衰减）
+void drawLine(float x1, float y1, float x2, float y2, unsigned int col, float thickness = 1.0f);   // 直线
+void drawRoundRect(c_rect r, int rad, unsigned int col);                       // 填充圆角矩形
+void drawRoundRectGradient(c_rect r, int rad, unsigned int topColor, unsigned int bottomColor, bool vertical = true);  // 渐变填充
+void strokeRoundRect(c_rect r, int rad, float thickness, unsigned int col);    // 圆角描边
+void drawSoftShadow(c_rect r, int rad, int blur, unsigned int col);            // 柔和投影（多层圆角衰减）
 void drawRoundedIconBox(c_rect iconRc, int radius, unsigned int iconBg, const std::string& ch, int chFont, unsigned int chColor = CG_RGB(255, 255, 255));
 void drawFadingText2(int x, int y, int w, int h,
 	float ctEase, float progressEase, unsigned int baseTextColor,
@@ -164,6 +194,7 @@ void drawFadingText2(int x, int y, int w, int h,
 	int linePadY = 0, int titlePadYTop = 0,
 	bool multiLineMsg = false, int* outMsgLines = nullptr);
 void drawToggle(c_rect r, float onFrac, unsigned int borderCol);
+int measureWrappedLines(const std::string& text, int fontPx, int widthPx);     // DWrite 换行测量
 void addHit(int type, c_rect rect, Feature* f, Setting* s, int dir, int tid, const std::string& page);
 inline void addHit(int type, c_rect rect, Feature* f = nullptr, Setting* s = nullptr, int dir = 0, int tid = 0) { addHit(type, rect, f, s, dir, tid, std::string()); }
 }
@@ -178,11 +209,14 @@ void updateAnims();
 namespace render {
 void renderToast();
 bool featureMatchesSearch(Feature* f, const std::string& query);
-void renderPageTabs(Feature* f, int x, int y, int w, const ThemeColor& tc);
-int renderFeatureRow(Feature* f, int x, int y, int w, int indent, const ThemeColor& tc, const std::string& searchFilter);
+void renderPageTabs(Feature* f, int x, int y, int w, const ThemeColor& tc, float s);
+int renderFeatureRow(Feature* f, int x, int y, int w, int indent, const ThemeColor& tc, const std::string& searchFilter, float s);
+int measureFeatureHeight(Feature* f, int w, float s, const std::string& searchFilter);   // 与 renderFeatureRow 高度一致（滚动/命中测量）
 void renderClickGui();
 void renderSelectDropdownOverlay();
+void renderHotkeyCaptureOverlay();   // 快捷键捕获模态浮层
 void renderAll();
+void computePanelLayout(c_rect& panel, float& radiusPx, float& openEase);   // 面板几何（含开合动画）
 }
 
 // ---- 设置值变更 ----
@@ -192,8 +226,12 @@ void autoSaveIfEnabled();
 // ---- Win32 对话框 ----
 COLORREF ShowColorPicker(COLORREF init);
 std::string ShowInputDialog(const std::string& title, const std::string& def);
-void ShowHotkeyCaptureDialog(Feature* target);
 void processEditRequest();
+
+// ---- 快捷键捕获（面板内浮层，Input.cpp）----
+void startHotkeyCapture(Feature* target);
+void cancelHotkeyCapture();
+void applyCapturedHotkey(Feature* target, int vk, bool alt, bool ctrl, bool shift);   // Dialogs.cpp：写入设置并刷新热键
 
 // ---- 命中处理 / 交互 ----
 bool handleClick(int x, int y, int dir = 1);
@@ -205,11 +243,26 @@ void exitSearchMode();
 void StartHotkeyThread();
 void StopHotkeyThread();
 
-// ---- 后处理特效管线（Effects.cpp）----
-void RunPostShaders(GuiContext& c, float dtSec);
+// ---- GPU 后端（Rhi.cpp：D3D11 + Direct2D/DirectWrite 设备与呈现）----
+// 仅使用基础类型，避免本头依赖 COM 头；完整接口见 Rhi.h。
+namespace rhi {
+bool init();                                        // 创建 D3D11 设备（硬件 → WARP 回退）与 D2D/DWrite
+void shutdown();
+bool ensureSize(int w, int h);                      // 帧缓冲尺寸变化时重建纹理
+bool beginFrame();                                  // 清屏 + D2D BeginDraw
+bool endFrame();                                    // 弹空裁剪栈 + D2D EndDraw
+void syncClip(const c_rect& r);                     // 同步 D2D 轴对齐裁剪
+bool readbackRegion(const c_rect& reg, std::vector<unsigned int>& full);   // GPU → CPU 读回（预乘 BGRA）
+} // namespace rhi
+
+// ---- HLSL 着色器管线（Shaders.cpp）----
+void runBackgroundPass(GuiContext& c, const c_rect& panel, float timeSec, float dtSec);   // GUI 绘制前执行（背景）
+void runShaderPasses(GuiContext& c, float timeSec, float dtSec);   // endFrame 之后、readback 之前调用
+bool anyShaderPassEnabled();                        // 是否存在启用的 pass（驱动逐帧重绘）
+bool backgroundShaderActive();                      // 背景着色器是否启用并编译成功
+void registerBuiltinBackgroundShader();             // 注册内置极光背景（InitGui 调用，幂等）
 
 // ---- 窗口层 ----
-void premultiply();
 void updateLayered();
 LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 bool ensureWindow();

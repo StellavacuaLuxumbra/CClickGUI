@@ -53,19 +53,22 @@ void updateToasts() {
 		c.toasts.push_back(t);
 	}
 
-	// 槽位间平滑下移
+	// 槽位：右下角向上堆叠（最新通知贴近底边）
 	{
 		float scale = ns.scale * c.systemScale;
 		int minH = (int)(66 * scale);
-		int gap = (int)(8 * scale), top = (int)(18 * scale) + (int)(ns.offsetY * c.systemScale);
+		int gap = (int)(8 * scale);
+		int bottom = c.h - (int)(18 * scale) - (int)(ns.offsetY * c.systemScale);
 		float Y_SPD = (ns.moveYSpeed > 0.0001f) ? ns.moveYSpeed : 0.040f;
+		float cursor = (float)bottom;
 		for (size_t i = 0; i < c.toasts.size(); ++i) {
 			auto& t = c.toasts[i];
 			int tgtH = (t.targetBaseH > 0) ? t.targetBaseH : minH;
 			int prvH = (t.prevBaseH > 0) ? t.prevBaseH : tgtH;
 			int curH = (int)((float)prvH + (float)(tgtH - prvH) * easeInOutCubic(t.contentT));
 			curH = std::max(minH, curH);
-			float targetY = (float)top + (float)i * (float)(std::max(minH, curH) + gap);
+			float targetY = cursor - (float)curH;
+			cursor = targetY - (float)gap;
 			if (t.visualY < 0.0f) t.visualY = targetY;
 			float step = std::clamp(dt * Y_SPD, 0.0f, 1.0f);
 			float diff = targetY - t.visualY;

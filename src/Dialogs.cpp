@@ -85,105 +85,46 @@ std::string ShowInputDialog(const std::string& title, const std::string& def) {
 }
 
 // ----------------------------------------------------------------------------
-// 快捷键捕获对话框（按任意组合键绑定；右键功能行上的快捷键即可清除）
+// 快捷键绑定写入：把捕获到的组合键写入 Feature 设置并刷新全局热键
+// （由面板内捕获浮层调用，替代旧版模态捕获对话框）
 // ----------------------------------------------------------------------------
-struct CaptureInfo { Feature* target; bool done; bool cancelled; };
-
-static LRESULT CALLBACK HotkeyCaptureWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
-	static CaptureInfo* info = nullptr;
-	switch (msg) {
-	case WM_CREATE: {
-		CREATESTRUCT* cs = (CREATESTRUCT*)lParam;
-		info = (CaptureInfo*)cs->lpCreateParams;
-		SetWindowTextW(hwnd, toWide("绑定快捷键 - " + info->target->name).c_str());
-		CreateWindowW(L"STATIC", L"按下组合键（ESC取消）", WS_CHILD | WS_VISIBLE, 20, 20, 200, 20, hwnd, (HMENU)101, cs->hInstance, NULL);
-		SetFocus(hwnd);
-		break;
+void applyCapturedHotkey(Feature* target, int vk, bool alt, bool ctrl, bool shift) {
+	if (!target) return;
+	Setting* vkS = target->findSetting("HotkeyVK");
+	if (!vkS) {
+		target->addSetting(Setting::Int("HotkeyVK", "虚拟键码", vk, 0, 255, 1));
+		target->addSetting(Setting::Bool("HotkeyAlt", "需要Alt", alt));
+		target->addSetting(Setting::Bool("HotkeyCtrl", "需要Ctrl", ctrl));
+		target->addSetting(Setting::Bool("HotkeyShift", "需要Shift", shift));
+	} else {
+		vkS->setInt(vk);
+		if (auto a = target->findSetting("HotkeyAlt")) a->setBool(alt);
+		if (auto a = target->findSetting("HotkeyCtrl")) a->setBool(ctrl);
+		if (auto a = target->findSetting("HotkeyShift")) a->setBool(shift);
 	}
-	case WM_KEYDOWN:
-	case WM_SYSKEYDOWN: {
-		if (!info) break;
-		int vk = (int)wParam;
-		if (vk == VK_ESCAPE) { info->cancelled = true; info->done = true; DestroyWindow(hwnd); return 0; }
-		bool alt = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
-		bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
-		bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
-		if (vk == VK_MENU || vk == VK_LMENU || vk == VK_RMENU ||
-			vk == VK_CONTROL || vk == VK_LCONTROL || vk == VK_RCONTROL ||
-			vk == VK_SHIFT || vk == VK_LSHIFT || vk == VK_RSHIFT) return 0;
-		Setting* vkS = info->target->findSetting("HotkeyVK");
-		if (!vkS) {
-			info->target->addSetting(Setting::Int("HotkeyVK", "虚拟键码", vk, 0, 255, 1));
-			info->target->addSetting(Setting::Bool("HotkeyAlt", "需要Alt", alt));
-			info->target->addSetting(Setting::Bool("HotkeyCtrl", "需要Ctrl", ctrl));
-			info->target->addSetting(Setting::Bool("HotkeyShift", "需要Shift", shift));
-		} else {
-			vkS->setInt(vk);
-			if (auto a = info->target->findSetting("HotkeyAlt")) a->setBool(alt);
-			if (auto a = info->target->findSetting("HotkeyCtrl")) a->setBool(ctrl);
-			if (auto a = info->target->findSetting("HotkeyShift")) a->setBool(shift);
-		}
-		std::string txt;
-		if (ctrl) txt += "Ctrl+";
-		if (alt) txt += "Alt+";
-		if (shift) txt += "Shift+";
-		if (vk >= 'A' && vk <= 'Z') txt += (char)vk;
-		else if (vk >= '0' && vk <= '9') txt += (char)vk;
-		else if (vk >= VK_F1 && vk <= VK_F24) txt += "F" + std::to_string(vk - VK_F1 + 1);
-		else switch (vk) {
-		case VK_INSERT: txt += "Insert"; break; case VK_DELETE: txt += "Delete"; break;
-		case VK_HOME: txt += "Home"; break; case VK_END: txt += "End"; break;
-		case VK_PRIOR: txt += "PageUp"; break; case VK_NEXT: txt += "PageDown"; break;
-		case VK_LEFT: txt += "←"; break; case VK_RIGHT: txt += "→"; break;
-		case VK_UP: txt += "↑"; break; case VK_DOWN: txt += "↓"; break;
-		case VK_SPACE: txt += "空格"; break; case VK_TAB: txt += "Tab"; break;
-		case VK_RETURN: txt += "Enter"; break;
-		default: txt += "未知(VK=" + std::to_string(vk) + ")"; break;
-		}
-		Setting* txtS = info->target->findSetting("ShortcutText");
-		if (!txtS) info->target->addSetting(Setting::String("ShortcutText", "显示文本", txt));
-		else txtS->setString(txt);
-		Notify("快捷键已绑定", (info->target->name + " -> " + txt).c_str(), 2000, Theme::Success, Icon::Success);
-		RefreshHotkeyForFeature(info->target);
-		autoSaveIfEnabled();
-		info->done = true; DestroyWindow(hwnd);
-		return 0;
+	std::string txt;
+	if (ctrl) txt += "Ctrl+";
+	if (alt) txt += "Alt+";
+	if (shift) txt += "Shift+";
+	if (vk >= 'A' && vk <= 'Z') txt += (char)vk;
+	else if (vk >= '0' && vk <= '9') txt += (char)vk;
+	else if (vk >= VK_F1 && vk <= VK_F24) txt += "F" + std::to_string(vk - VK_F1 + 1);
+	else switch (vk) {
+	case VK_INSERT: txt += "Insert"; break; case VK_DELETE: txt += "Delete"; break;
+	case VK_HOME: txt += "Home"; break; case VK_END: txt += "End"; break;
+	case VK_PRIOR: txt += "PageUp"; break; case VK_NEXT: txt += "PageDown"; break;
+	case VK_LEFT: txt += "←"; break; case VK_RIGHT: txt += "→"; break;
+	case VK_UP: txt += "↑"; break; case VK_DOWN: txt += "↓"; break;
+	case VK_SPACE: txt += "空格"; break; case VK_TAB: txt += "Tab"; break;
+	case VK_RETURN: txt += "Enter"; break;
+	default: txt += "未知(VK=" + std::to_string(vk) + ")"; break;
 	}
-	case WM_CLOSE:
-		info->cancelled = true; info->done = true; DestroyWindow(hwnd); return 0;
-	}
-	return DefWindowProcW(hwnd, msg, wParam, lParam);
-}
-
-void ShowHotkeyCaptureDialog(Feature* target) {
-	CaptureInfo info = { target, false, false };
-	WNDCLASSEXW wc = { 0 };
-	wc.cbSize = sizeof(WNDCLASSEXW);
-	wc.lpfnWndProc = HotkeyCaptureWndProc;
-	wc.hInstance = GetModuleHandleW(NULL);
-	wc.hCursor = LoadCursor(NULL, IDC_ARROW);
-	wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
-	wc.lpszClassName = L"CClickGuiHotkeyCapture";
-	RegisterClassExW(&wc);
-
-	HWND hDlg = CreateWindowExW(WS_EX_TOPMOST | WS_EX_DLGMODALFRAME, L"CClickGuiHotkeyCapture",
-		L"", WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
-		CW_USEDEFAULT, CW_USEDEFAULT, 260, 120,
-		NULL, NULL, GetModuleHandleW(NULL), &info);
-	if (!hDlg) return;
-
-	RECT rc; GetWindowRect(hDlg, &rc);
-	int w = rc.right - rc.left, h = rc.bottom - rc.top;
-	int screenW = GetSystemMetrics(SM_CXSCREEN), screenH = GetSystemMetrics(SM_CYSCREEN);
-	SetWindowPos(hDlg, NULL, (screenW - w) / 2, (screenH - h) / 2, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
-	SetFocus(hDlg);
-
-	MSG msg;
-	while (!info.done && GetMessageW(&msg, NULL, 0, 0)) {
-		TranslateMessage(&msg);
-		DispatchMessageW(&msg);
-	}
-	if (IsWindow(hDlg)) DestroyWindow(hDlg);
+	Setting* txtS = target->findSetting("ShortcutText");
+	if (!txtS) target->addSetting(Setting::String("ShortcutText", "显示文本", txt));
+	else txtS->setString(txt);
+	Notify("快捷键已绑定", (target->name + " -> " + txt).c_str(), 2000, Theme::Success, Icon::Success);
+	RefreshHotkeyForFeature(target);
+	autoSaveIfEnabled();
 }
 
 // ----------------------------------------------------------------------------

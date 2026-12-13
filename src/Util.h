@@ -38,7 +38,7 @@ inline ThemeColor getTheme(Theme th, unsigned char alpha) {
 	case Theme::Success: c.bg = CG_ARGB(alpha, 12, 30, 22); c.panel = CG_ARGB(alpha, 20, 42, 30); c.text = CG_RGB(255, 255, 255); c.sub = CG_RGB(205, 235, 220); c.accent = CG_RGB(60, 220, 130); c.border = CG_ARGB(alpha, 60, 220, 130); break;
 	case Theme::Warning: c.bg = CG_ARGB(alpha, 38, 28, 12); c.panel = CG_ARGB(alpha, 54, 40, 18); c.text = CG_RGB(255, 255, 255); c.sub = CG_RGB(240, 225, 190); c.accent = CG_RGB(255, 190, 60); c.border = CG_ARGB(alpha, 255, 190, 60); break;
 	case Theme::Error:   c.bg = CG_ARGB(alpha, 38, 16, 22); c.panel = CG_ARGB(alpha, 55, 24, 32); c.text = CG_RGB(255, 255, 255); c.sub = CG_RGB(240, 205, 215); c.accent = CG_RGB(255, 82, 105); c.border = CG_ARGB(alpha, 255, 82, 105); break;
-	case Theme::Purple:  c.bg = CG_ARGB(alpha, 28, 20, 42); c.panel = CG_ARGB(alpha, 38, 28, 60); c.text = CG_RGB(255, 255, 255); c.sub = CG_RGB(225, 215, 245); c.accent = CG_RGB(165, 105, 255); c.border = CG_ARGB(alpha, 165, 105, 255); break;
+	case Theme::Purple:  c.bg = CG_ARGB(alpha, 16, 17, 24); c.panel = CG_ARGB(alpha, 24, 26, 36); c.text = CG_RGB(244, 245, 251); c.sub = CG_RGB(154, 160, 176); c.accent = CG_RGB(139, 123, 255); c.border = CG_ARGB(alpha, 60, 64, 82); break;
 	default:             c.bg = CG_ARGB(alpha, 20, 20, 24); c.panel = CG_ARGB(alpha, 28, 28, 34); c.text = CG_RGB(255, 255, 255); c.sub = CG_RGB(205, 205, 212); c.accent = CG_RGB(130, 130, 150); c.border = CG_ARGB(alpha, 66, 66, 76); break;
 	}
 	return c;
@@ -90,6 +90,12 @@ inline unsigned char lerpU8(unsigned char a, unsigned char b, float t) { int v =
 	unsigned char a = (unsigned char)(rgba >> 24), r = (unsigned char)(rgba >> 16), g = (unsigned char)(rgba >> 8), b = (unsigned char)rgba;
 	int na = (int)((float)a * alphaScale + 0.5f);
 	return ((unsigned int)std::clamp(na, 0, 255) << 24) | (r << 16) | (g << 8) | b;
+}
+// 仅缩放 RGB（保留 Alpha），用于渐变端点的明暗变化
+[[nodiscard]] inline unsigned int rgbaScaleRgb(unsigned int rgba, float rgbScale) {
+	unsigned char a = (unsigned char)(rgba >> 24), r = (unsigned char)(rgba >> 16), g = (unsigned char)(rgba >> 8), b = (unsigned char)rgba;
+	auto scale = [&](unsigned char v) { return (unsigned int)std::clamp((int)((float)v * rgbScale + 0.5f), 0, 255); };
+	return (a << 24) | (scale(r) << 16) | (scale(g) << 8) | scale(b);
 }
 [[nodiscard]] inline ThemeColor themeScaleAlpha(ThemeColor c, float s) {
 	c.bg = rgbaScaleAlpha(c.bg, s); c.panel = rgbaScaleAlpha(c.panel, s); c.border = rgbaScaleAlpha(c.border, s);

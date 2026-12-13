@@ -73,7 +73,15 @@ Feature& GetGuiFeature() {
 	if (!inited) {
 		f.visibleInClickGui = true;
 		f.onEnable = [](Feature&) { detail::ctx().guiVisible = true; };
-		f.onDisable = [](Feature&) { detail::ctx().guiVisible = false; detail::exitSearchMode(); };
+		f.onDisable = [](Feature&) {
+			auto& c = detail::ctx();
+			c.guiVisible = false;
+			c.selectDropdown.active = false;
+			c.selectDropdown.feat = nullptr;
+			c.selectDropdown.set = nullptr;
+			detail::exitSearchMode();
+			searchText.clear();
+		};
 		if (!f.findSetting("HotkeyVK")) {
 			f.addSetting(Setting::Int("HotkeyVK", "虚拟键码", 'C', 0, 255, 1));
 			f.addSetting(Setting::Bool("HotkeyAlt", "需要Alt", true));

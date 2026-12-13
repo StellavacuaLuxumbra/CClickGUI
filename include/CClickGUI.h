@@ -4,27 +4,34 @@
 // ============================================================================
 //  版本
 // ============================================================================
-#define CGUI_VERSION_MAJOR 1
-#define CGUI_VERSION_MINOR 1
+#define CGUI_VERSION_MAJOR 3
+#define CGUI_VERSION_MINOR 0
 #define CGUI_VERSION_PATCH 0
-#define CGUI_VERSION_STRING "1.1.0"
+#define CGUI_VERSION_STRING "3.0.0"
 
 // ============================================================================
-//  CClickGUI — 现代化 C++17 ClickGUI 框架（Win32）
+//  CClickGUI 3.0 「NOVA」— 现代化 C++20 ClickGUI 框架（Win32，GPU 渲染）
 //  提取自 LuxumbraCilent 3.0 的 ClickGUI 子系统并重构为独立框架。
 //
 //  架构：
-//    • Win32 分层窗口（WS_EX_LAYERED，逐像素 Alpha）覆盖整个屏幕
-//    • 纯软件光栅化渲染（ARGB 帧缓冲 + GDI 文字），无需任何图形库依赖
-//    • SDF 抗锯齿图形 + 柔和投影，灰度抗锯齿文字
+//    • Win32 分层窗口（WS_EX_LAYERED，逐像素 Alpha）覆盖屏幕，
+//      透明像素自动点击穿透
+//    • GPU 渲染：Direct3D 11 + Direct2D / DirectWrite（硬件加速、
+//      高质量抗锯齿文字），不再依赖 GDI 文字与 CPU 光栅化
+//    • NOVA 界面：品牌侧栏 + 分类滑轨 + 大标题工作区 + 玻璃模块卡片 +
+//      设置井 + 底部状态栏；布局 / 命中 / 滚动共用 computeLayout()
+//    • 现代 Shader：HLSL 背景 / 全屏后处理管线（D3DCompile 运行时编译
+//      ps_4_0），背景支持 cguiMouse 鼠标聚光
 //    • 渲染时构建命中区域（Hit）列表，点击时逆序遍历命中测试
-//    • 全套动画：面板开合缩放、分类切换指示条、行展开、开关滑块
-//    • 后处理特效管线（CPU Shader）：自定义 + 内置预设（发光/扫描线/噪点/
-//      色差/暗角/波浪/像素化）
+//    • 全套动画：面板开合缩放、分类滑块、行展开、开关滑块、Toast 进出场
+//    • C++20，Per-Monitor V2 DPI 感知
+//
+//  系统要求：Windows 10+（D3D11 + d3dcompiler_47，均为系统组件，
+//  无第三方库依赖；无硬件加速时自动回退 WARP 软件光栅化）。
 //
 //  快速开始：
 //    cgui::InitGui();                    // 初始化（注册 ClickGUI 功能，Alt+C 呼出）
-//    cgui::effects::RegisterBuiltinEffects();  // 可选：注册内置特效
+//    cgui::AddShaderPass("示例", myHlslSource);  // 可选：注册 HLSL 后处理着色器
 //    // 注册你自己的功能（Feature）到 Registry::instance()
 //    cgui::RefreshAllHotkeys();
 //    while (running) { cgui::Tick(); Sleep(1); }
@@ -50,6 +57,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <variant>
 #include <vector>
@@ -57,7 +65,7 @@
 namespace cgui {
 
 // ============================================================================
-// 颜色宏（ARGB）
+// 颜色宏（ARGB，直通 Alpha 非预乘；预乘由渲染管线内部处理）
 // ============================================================================
 #define CG_ARGB(a,r,g,b) ((((unsigned int)(a))<<24)|(((unsigned int)(r))<<16)|(((unsigned int)(g))<<8)|((unsigned int)(b)))
 #define CG_RGB(r,g,b) CG_ARGB(255,r,g,b)
@@ -75,21 +83,25 @@ namespace cgui {
 #define ALIGN_VCENTER 0x00000000L
 
 // ============================================================================
-// 基础整数矩形
+// 基础整数矩形（constexpr）
 // ============================================================================
 class c_rect {
 public:
 	int l = 0, t = 0, r = 0, b = 0;
-	c_rect() = default;
-	c_rect(int x, int y, int w, int h) { set(x, y, w, h); }
-	void set(int x, int y, int w, int h) {
+	constexpr c_rect() = default;
+	constexpr c_rect(int x, int y, int w, int h) { set(x, y, w, h); }
+	constexpr void set(int x, int y, int w, int h) {
 		l = x; t = y; r = x + w - 1; b = y + h - 1;
 		if (r < l) r = l;
 		if (b < t) b = t;
 	}
-	[[nodiscard]] int width() const { return r - l + 1; }
-	[[nodiscard]] int height() const { return b - t + 1; }
-	[[nodiscard]] bool contains(int x, int y) const { return x >= l && x <= r && y >= t && y <= b; }
+	[[nodiscard]] constexpr int width() const { return r - l + 1; }
+	[[nodiscard]] constexpr int height() const { return b - t + 1; }
+	[[nodiscard]] constexpr bool contains(int x, int y) const { return x >= l && x <= r && y >= t && y <= b; }
+	[[nodiscard]] friend constexpr bool operator==(const c_rect& a, const c_rect& b) noexcept {
+		return a.l == b.l && a.t == b.t && a.r == b.r && a.b == b.b;
+	}
+	[[nodiscard]] friend constexpr bool operator!=(const c_rect& a, const c_rect& b) noexcept { return !(a == b); }
 };
 
 enum class Theme { Dark, Blue, Success, Warning, Error, Purple };
@@ -103,11 +115,12 @@ struct CGUI_API SettingValue {
 	enum Kind : std::size_t { KBool, KInt, KFloat, KString };
 	std::variant<bool, int, float, std::string> v;
 
-	SettingValue() : v(false) {}
-	SettingValue(bool x) : v(x) {}
-	SettingValue(int x) : v(x) {}
-	SettingValue(float x) : v(x) {}
+	constexpr SettingValue() noexcept : v(false) {}
+	constexpr SettingValue(bool x) noexcept : v(x) {}
+	constexpr SettingValue(int x) noexcept : v(x) {}
+	constexpr SettingValue(float x) noexcept : v(x) {}
 	SettingValue(const std::string& x) : v(x) {}
+	SettingValue(std::string_view x) : v(std::string(x)) {}
 	SettingValue(const char* x) : v(std::string(x ? x : "")) {}
 	SettingValue& operator=(bool x) { v = x; return *this; }
 	SettingValue& operator=(int x) { v = x; return *this; }
@@ -163,24 +176,24 @@ struct Setting {
 	std::vector<std::string> options;      // SettingType::Select 候选列表
 
 	Setting() = default;
-	static Setting Bool(const std::string& n, const std::string& d, bool v, const std::string& pg = "") {
-		Setting s; s.name = n; s.desc = d; s.type = SettingType::Bool; s.value = v; s.defaultValue = v; s.page = pg; return s;
+	static Setting Bool(std::string_view n, std::string_view d, bool v, std::string_view pg = {}) {
+		Setting s; s.name = std::string(n); s.desc = std::string(d); s.type = SettingType::Bool; s.value = v; s.defaultValue = v; s.page = std::string(pg); return s;
 	}
-	static Setting Int(const std::string& n, const std::string& d, int v, int minv, int maxv, int stepv = 1, const std::string& pg = "") {
-		Setting s; s.name = n; s.desc = d; s.type = SettingType::Int; s.value = v; s.defaultValue = v;
-		s.minVal = static_cast<float>(minv); s.maxVal = static_cast<float>(maxv); s.step = static_cast<float>(stepv); s.page = pg; return s;
+	static Setting Int(std::string_view n, std::string_view d, int v, int minv, int maxv, int stepv = 1, std::string_view pg = {}) {
+		Setting s; s.name = std::string(n); s.desc = std::string(d); s.type = SettingType::Int; s.value = v; s.defaultValue = v;
+		s.minVal = static_cast<float>(minv); s.maxVal = static_cast<float>(maxv); s.step = static_cast<float>(stepv); s.page = std::string(pg); return s;
 	}
-	static Setting Float(const std::string& n, const std::string& d, float v, float minv, float maxv, float stepv = 0.1f, const std::string& pg = "") {
-		Setting s; s.name = n; s.desc = d; s.type = SettingType::Float; s.value = v; s.defaultValue = v;
-		s.minVal = minv; s.maxVal = maxv; s.step = stepv; s.page = pg; return s;
+	static Setting Float(std::string_view n, std::string_view d, float v, float minv, float maxv, float stepv = 0.1f, std::string_view pg = {}) {
+		Setting s; s.name = std::string(n); s.desc = std::string(d); s.type = SettingType::Float; s.value = v; s.defaultValue = v;
+		s.minVal = minv; s.maxVal = maxv; s.step = stepv; s.page = std::string(pg); return s;
 	}
-	static Setting String(const std::string& n, const std::string& d, const std::string& v, const std::string& pg = "") {
-		Setting s; s.name = n; s.desc = d; s.type = SettingType::String; s.value = v; s.defaultValue = v; s.page = pg; return s;
+	static Setting String(std::string_view n, std::string_view d, std::string_view v, std::string_view pg = {}) {
+		Setting s; s.name = std::string(n); s.desc = std::string(d); s.type = SettingType::String; s.value = std::string(v); s.defaultValue = std::string(v); s.page = std::string(pg); return s;
 	}
-	static Setting Select(const std::string& n, const std::string& d, const std::string& v,
-		std::initializer_list<std::string> opts, const std::string& pg = "") {
-		Setting s; s.name = n; s.desc = d; s.type = SettingType::Select;
-		s.value = v; s.defaultValue = v; s.page = pg;
+	static Setting Select(std::string_view n, std::string_view d, std::string_view v,
+		std::initializer_list<std::string> opts, std::string_view pg = {}) {
+		Setting s; s.name = std::string(n); s.desc = std::string(d); s.type = SettingType::Select;
+		s.value = std::string(v); s.defaultValue = std::string(v); s.page = std::string(pg);
 		s.options.assign(opts.begin(), opts.end());
 		bool ok = false;
 		for (const auto& o : s.options) if (o == v) { ok = true; break; }
@@ -236,22 +249,22 @@ public:
 	// ===== 线程策略标志 =====
 	// true（默认）：setEnabled(true) 自动启动独立 worker 线程，每 16ms 调 onTick。
 	// false：从不启动线程，依赖主循环 Tick() 在 UI 线程遍历调用 onTick
-	//（适合需要创建 HWND / GDI 绘制 / 窗口消息的视觉类功能）。
+	//（适合需要创建 HWND / 绘制 / 窗口消息的视觉类功能）。
 	bool useWorkerThread = true;
 	std::vector<Setting> settings;
 	std::vector<Feature*> children;
 	std::function<void(Feature&)> onEnable, onDisable, onTick;
 	std::string currentPage;    // 分页设置：当前显示的分页名（空 = 自动选第一页）
 
-	Feature(std::string n, std::string c, std::string d = "")
-		: name(std::move(n)), category(std::move(c)), desc(std::move(d)) {}
+	Feature(std::string_view n, std::string_view c, std::string_view d = {})
+		: name(std::string(n)), category(std::string(c)), desc(std::string(d)) {}
 	Feature(const Feature&) = delete;
 	Feature& operator=(const Feature&) = delete;
 	~Feature() { _silentCleanupOnDestroy(); }
 
 	void addSetting(const Setting& s) { settings.push_back(s); }
 	void addChild(Feature* c) { if (c) children.push_back(c); }
-	[[nodiscard]] Setting* findSetting(const std::string& nm) {
+	[[nodiscard]] Setting* findSetting(std::string_view nm) {
 		for (auto& s : settings) if (s.name == nm) return &s;
 		return nullptr;
 	}
@@ -327,7 +340,7 @@ public:
 	void remove(Feature* f) {
 		for (auto it = features.begin(); it != features.end(); ++it) if (*it == f) { features.erase(it); return; }
 	}
-	[[nodiscard]] Feature* find(const std::string& name) {
+	[[nodiscard]] Feature* find(std::string_view name) {
 		for (auto f : features) { if (f->name == name) return f; for (auto c : f->children) if (c->name == name) return c; }
 		return nullptr;
 	}
@@ -350,23 +363,23 @@ private:
 // ============================================================================
 struct UIStyle {
 	bool custom = false;
-	unsigned int guiBg = CG_RGB(28, 28, 34), guiText = CG_RGB(255, 255, 255);
-	unsigned int guiAccent = CG_RGB(130, 130, 150), guiBorder = CG_RGB(66, 66, 76);
+	unsigned int guiBg = CG_RGB(18, 19, 27), guiText = CG_RGB(244, 245, 251);
+	unsigned int guiAccent = CG_RGB(139, 123, 255), guiBorder = CG_RGB(60, 64, 82);
 	int guiBorderWidth = 2;
-	unsigned char guiAlpha = 205;
+	unsigned char guiAlpha = 235;
 	float guiScale = 1.0f;
 	float scrollSpeed = 3.0f;
 	int guiFontSize = 15;
 	std::string guiFontName = "Microsoft YaHei UI";
 	std::string title = "CClickGUI";
-	int scrollBarWidth = 15;
+	int scrollBarWidth = 8;
 };
 
 struct NotifyStyle {
-	unsigned int bg = CG_RGB(28, 28, 34), text = CG_RGB(255, 255, 255), accent = CG_RGB(130, 130, 150);
-	unsigned int border = CG_RGB(66, 66, 76);
+	unsigned int bg = CG_RGB(24, 26, 37), text = CG_RGB(244, 245, 251), accent = CG_RGB(139, 123, 255);
+	unsigned int border = CG_RGB(60, 64, 82);
 	int borderWidth = 1;
-	unsigned char alpha = 224;
+	unsigned char alpha = 235;
 	float scale = 1.0f;
 	int offsetX = 0, offsetY = 0;
 	bool showIcon = true, showText = true;
@@ -374,24 +387,66 @@ struct NotifyStyle {
 };
 
 // ============================================================================
-// 后处理特效（CPU Shader）
-//   每帧在 GUI 渲染完成之后、Alpha 预乘之前调用；
-//   pixels 为整帧 ARGB（直通 Alpha）帧缓冲，region 为本帧有内容的包围盒。
-//   注意：回调在 UI 线程持锁执行，应保持轻量。
+// GPU 全屏后处理着色器（HLSL）
+//   在 GUI 渲染完成后于 GPU 上执行，多个着色器按注册顺序依次串接。
+//   着色器源码在运行时由 D3DCompile 编译为 ps_4_0（系统组件
+//   d3dcompiler_47.dll，Windows 10+ 自带）。
+//
+//   输入为整帧 GUI 图像（直通 Alpha 非预乘）；输出同样要求直通 Alpha，
+//   管线在全部着色器执行完毕后自动完成 Alpha 预乘。
+//
+//   以下符号已由管线注入（源码中无需、也不要重复声明）：
+//
+//     Texture2D InputTexture : register(t0);   // 上一阶段的输出
+//     SamplerState InputSampler : register(s0);
+//     cbuffer CguiPerFrame : register(b0) {
+//         float4 cguiTime;    // x=累计运行秒  y=帧间隔秒  z=帧宽  w=帧高
+//         float4 cguiRegion;  // 本帧内容包围盒 (l, t, r, b)，像素坐标
+//         float4 cguiPanel;   // 面板矩形 (x, y, w, h)，像素坐标
+//         float4 cguiPanel2;  // x=圆角半径  y=开合进度 0..1
+//         float4 cguiMouse;   // xy=鼠标像素坐标  z=鼠标是否在面板内
+//     };
+//     float4 cguiUnpremultiply(float4 c);      // 预乘 → 直通
+//     float4 cguiPremultiply(float4 c);        // 直通 → 预乘
+//     bool   cguiInRegion(float2 pixelPos);    // 像素是否落在内容区域内
+//     bool   cguiInPanel(float2 pixelPos);     // 像素是否落在面板矩形内
+//     float4 SampleInput(float2 uv);           // 采样输入纹理
+//
+//   必须实现入口（uv 为 [0,1] 纹理坐标，像素坐标 = uv * cguiTime.zw）：
+//
+//     float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target;
+//
+//   示例（淡紫色调）：
+//     float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target {
+//         float4 c = SampleInput(uv);
+//         if (c.a <= 0.001) return c;
+//         return float4(c.r * 0.9, c.g * 0.8, c.b, c.a);
+//     }
 // ============================================================================
-using PostShader = std::function<void(unsigned int* pixels, int fbW, int fbH, const c_rect& region, float timeSec, float dtSec)>;
+CGUI_API bool AddShaderPass(const char* name, const char* hlslSource, bool enabled = true);
+CGUI_API bool AddShaderPassFile(const char* name, const char* hlslFilePath, bool enabled = true);   // 从 .hlsl 文件加载源码并注册
+CGUI_API bool SetShaderPassSource(const char* name, const char* hlslSource);   // 更新源码并重新编译
+CGUI_API void RemoveShaderPass(const char* name);
+CGUI_API void SetShaderPassEnabled(const char* name, bool enabled);
+CGUI_API [[nodiscard]] bool HasShaderPass(const char* name);
+CGUI_API [[nodiscard]] bool IsShaderPassEnabled(const char* name);
+CGUI_API [[nodiscard]] std::vector<std::string> GetShaderPassNames();
+CGUI_API [[nodiscard]] std::string GetShaderPassError(const char* name);       // 最近一次编译错误（空 = 无）
 
-CGUI_API void AddPostShader(const std::string& name, PostShader shader, bool enabled = true);
-CGUI_API void RemovePostShader(const std::string& name);
-CGUI_API void SetPostShaderEnabled(const std::string& name, bool enabled);
-CGUI_API [[nodiscard]] bool HasPostShader(const std::string& name);
-CGUI_API [[nodiscard]] std::vector<std::string> GetPostShaderNames();
-
-// 内置预设特效（发光/扫描线/噪点/色差/暗角/波浪/像素化），
-// 注册为「特效」类别的 Feature，可在面板中开关与调参。
-namespace effects {
-CGUI_API void RegisterBuiltinEffects();
-}
+// ============================================================================
+// GPU 背景着色器（HLSL）—— 绘制在 GUI 内容之前的面板背景
+//   内置「NOVA」动态背景默认启用；SetBackgroundShader 可整体替换（传空则清除）。
+//   写法与后处理着色器一致，额外可用 cguiPanel / cguiPanel2 获得面板几何，
+//   cguiMouse 获得鼠标像素坐标与面板内标记，通常需要按圆角矩形裁剪
+//   （参考 shaders/aurora.hlsl 的 SDF 写法）。
+//   背景输出直通 Alpha，管线自动预乘后作为 GUI 的底层画面。
+// ============================================================================
+CGUI_API bool SetBackgroundShader(const char* hlslSource);                     // 替换背景（立即编译）
+CGUI_API bool SetBackgroundShaderFile(const char* hlslFilePath);               // 从 .hlsl 文件加载
+CGUI_API void ClearBackgroundShader();                                         // 移除背景（回到纯渐变面板）
+CGUI_API void SetBackgroundShaderEnabled(bool enabled);
+CGUI_API [[nodiscard]] bool IsBackgroundShaderEnabled();
+CGUI_API [[nodiscard]] std::string GetBackgroundShaderError();                 // 最近一次编译错误（空 = 无）
 
 // ============================================================================
 // 公开 API
@@ -409,7 +464,7 @@ CGUI_API [[nodiscard]] bool IsGuiVisible();
 CGUI_API [[nodiscard]] Feature& GetGuiFeature();  // ClickGUI 自身 Feature（可在其中改呼出热键）
 CGUI_API void RegisterCoreFeatures();             // 注册内置功能（幂等）
 
-// 通知（Toast，右上角滑入）
+// 通知（Toast，右下角滑入）
 CGUI_API void Notify(const char* title, const char* msg, int ms = 2600, Theme theme = Theme::Dark, Icon icon = Icon::Info);
 CGUI_API void NotifyKeyed(const char* key, const char* title, const char* msg, int ms = 2600, Theme theme = Theme::Dark, Icon icon = Icon::Info);
 
@@ -420,8 +475,8 @@ CGUI_API [[nodiscard]] NotifyStyle GetNotifyStyle();
 CGUI_API void SetNotifyStyle(const NotifyStyle& ns);
 
 // 配置持久化（简单 INI 格式：名称.enabled / 名称.setting.设置名）
-CGUI_API bool SaveConfig(const char* path);
-CGUI_API bool LoadConfig(const char* path);
+CGUI_API bool SaveConfig(const char* path = "cclickgui.cfg");
+CGUI_API bool LoadConfig(const char* path = "cclickgui.cfg");
 CGUI_API [[nodiscard]] std::vector<std::string> GetConfigList();   // 当前目录下所有 *.cfg
 CGUI_API bool DeleteConfigFile(const char* name);
 CGUI_API void EnableAutoSave(const char* path);      // 任何设置变更后自动保存

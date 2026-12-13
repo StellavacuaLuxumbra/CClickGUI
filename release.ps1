@@ -121,7 +121,7 @@ $PackageDir = Join-Path (Join-Path $Root $DistDir) $PackageName
 if (Test-Path $PackageDir) { Remove-Item $PackageDir -Recurse -Force }
 New-Item -ItemType Directory -Path $PackageDir -Force | Out-Null
 
-$Dirs = @("include", "lib", "bin", "src", "examples")
+$Dirs = @("include", "lib", "bin", "src", "examples", "shaders", "design")
 foreach ($Dir in $Dirs) {
     New-Item -ItemType Directory -Path (Join-Path $PackageDir $Dir) -Force | Out-Null
 }
@@ -132,6 +132,10 @@ Copy-Item $DemoPath (Join-Path $PackageDir "bin")
 Copy-Item (Join-Path $Root "src\*") (Join-Path $PackageDir "src")
 Copy-Item (Join-Path $Root "examples\Demo.cpp") (Join-Path $PackageDir "examples")
 Copy-Item (Join-Path $Root "examples\CMakeLists.txt") (Join-Path $PackageDir "examples")
+Copy-Item (Join-Path $Root "shaders\*") (Join-Path $PackageDir "shaders")
+if (Test-Path (Join-Path $Root "design\nova-demo.html")) {
+    Copy-Item (Join-Path $Root "design\nova-demo.html") (Join-Path $PackageDir "design")
+}
 foreach ($File in @("CMakeLists.txt", "build.bat", "release.ps1", "README.md", "CHANGELOG.md")) {
     Copy-Item (Join-Path $Root $File) $PackageDir
 }
@@ -146,9 +150,11 @@ $BuildInfo = @(
     "目录说明:",
     "  include/  公开头文件",
     "  lib/      MinGW-w64 静态库 libclickgui.a",
-    "  bin/      MinGW-w64 演示程序 cgu_demo.exe",
+    "  bin/      MinGW-w64 演示程序 cgu_demo.exe（静态链接，单文件）",
     "  src/      框架源码",
-    "  examples/ 示例程序"
+    "  examples/ 示例程序",
+    "  shaders/  HLSL 示例（NOVA 背景 / 后处理）",
+    "  design/   NOVA 可交互网页原型"
 )
 $BuildInfo | Set-Content (Join-Path $PackageDir "BUILD_INFO.txt") -Encoding UTF8
 

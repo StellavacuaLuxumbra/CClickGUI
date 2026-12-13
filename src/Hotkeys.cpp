@@ -65,6 +65,12 @@ void registerOneLocked(Feature* f) {
 
 LRESULT CALLBACK HotkeyWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 	if (msg == WM_HOTKEY) {
+		// 快捷键捕获浮层激活期间忽略全局热键，避免与绑定过程冲突
+		{
+			auto& c = ctx();
+			std::lock_guard<std::recursive_mutex> lock(c.mtx);
+			if (c.hotkeyCapture.active) return 0;
+		}
 		std::lock_guard<std::recursive_mutex> lock(g_hk.mtx);
 		auto it = g_hk.byId.find((int)wp);
 		if (it != g_hk.byId.end() && it->second) {
