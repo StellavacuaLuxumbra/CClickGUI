@@ -1,5 +1,35 @@
 # 更新日志
 
+## 3.2.0 — 2026-12-14 「NOVA / Appearance」
+
+### 新增
+
+- **三套内置 GPU 背景预设**：`SetBackgroundPreset("NOVA" / "AURORA" / "MONO")`，
+  `GetBackgroundPresetNames()` 可枚举。
+  - `NOVA`：域扭曲 fbm 星云 + 双层闪烁星点 + 轨道光团 + 体积光束 + 鼠标聚光。
+  - `AURORA`：四道流动极光帷幕、中央柔光与星点。
+  - `MONO`：极简石墨渐变 + 斜扫银光 + 鼠标银光。
+- **背景配置注入**：新增 `cguiConfig`（速度 / 亮度 / 鼠标聚光）与
+  `cguiPanelMask(px)` 圆角遮罩辅助函数，所有预设共享。
+- **个性化 API**：
+  - `AppearanceOptions` / `SetAppearanceOptions` / `GetAppearanceOptions`：
+    玻璃浓度、背景速度、背景亮度、鼠标聚光。
+  - `SetBackgroundPreset` / `GetBackgroundPresetNames`。
+  - `UIStyle.guiAccent` 现在真正驱动 NOVA 全局强调色：Logo、分类滑块、筛选滑块、
+    活动环、标题眉题、滚动条、搜索焦点、滑条等全部跟随。
+- **演示程序 = 外观测试台**：启动即打开「外观」页，内置实时设置：
+  背景预设、背景开关、背景速度、背景亮度、鼠标聚光、玻璃浓度、强调色、界面缩放。
+  所有改动通过公开 API 即时应用。
+- 新增 `shaders/aurora_curtains.hlsl`（AURORA）与 `shaders/mono.hlsl`（MONO）；
+  `shaders/aurora.hlsl` 同步为新的 NOVA v2 着色器。
+- `shaders/template.hlsl` 与公开头文件补充 `cguiConfig` / `cguiPanelMask` 文档。
+
+### 改进
+
+- 自定义主题（`ApplyStyle`）副文字颜色自动派生，不再与正文同色。
+- 背景切换会保留当前玻璃浓度 / 速度 / 亮度 / 聚光设置。
+- 大输入框 / 设置项在自定义主题下对比度更稳定。
+
 ## 3.1.0 — 2026-12-13 「NOVA / Dashboard」
 
 ### 新增

@@ -5,12 +5,12 @@
 //  版本
 // ============================================================================
 #define CGUI_VERSION_MAJOR 3
-#define CGUI_VERSION_MINOR 1
+#define CGUI_VERSION_MINOR 2
 #define CGUI_VERSION_PATCH 0
-#define CGUI_VERSION_STRING "3.1.0"
+#define CGUI_VERSION_STRING "3.2.0"
 
 // ============================================================================
-//  CClickGUI 3.0 「NOVA」— 现代化 C++20 ClickGUI 框架（Win32，GPU 渲染）
+//  CClickGUI 3.2 「NOVA」— 现代化 C++20 ClickGUI 框架（Win32，GPU 渲染）
 //  提取自 LuxumbraCilent 3.0 的 ClickGUI 子系统并重构为独立框架。
 //
 //  架构：
@@ -375,6 +375,17 @@ struct UIStyle {
 	int scrollBarWidth = 8;
 };
 
+// 外观微调（与 UIStyle 的强调色 / 缩放组合使用）
+struct AppearanceOptions {
+	float glassOpacity = 0.5f;          // 深色玻璃遮罩浓度 0..1
+	float backgroundSpeed = 1.0f;       // 背景动画速度倍率
+	float backgroundBrightness = 1.0f;  // 背景亮度倍率
+	float mouseGlow = 1.0f;             // 鼠标聚光强度 0..1
+};
+
+CGUI_API void SetAppearanceOptions(const AppearanceOptions& options);
+CGUI_API AppearanceOptions GetAppearanceOptions();
+
 struct NotifyStyle {
 	unsigned int bg = CG_RGB(24, 26, 37), text = CG_RGB(244, 245, 251), accent = CG_RGB(139, 123, 255);
 	unsigned int border = CG_RGB(60, 64, 82);
@@ -405,11 +416,13 @@ struct NotifyStyle {
 //         float4 cguiPanel;   // 面板矩形 (x, y, w, h)，像素坐标
 //         float4 cguiPanel2;  // x=圆角半径  y=开合进度 0..1
 //         float4 cguiMouse;   // xy=鼠标像素坐标  z=鼠标是否在面板内
+//         float4 cguiConfig;  // x=背景速度  y=背景亮度  z=鼠标聚光强度
 //     };
 //     float4 cguiUnpremultiply(float4 c);      // 预乘 → 直通
 //     float4 cguiPremultiply(float4 c);        // 直通 → 预乘
 //     bool   cguiInRegion(float2 pixelPos);    // 像素是否落在内容区域内
 //     bool   cguiInPanel(float2 pixelPos);     // 像素是否落在面板矩形内
+//     float  cguiPanelMask(float2 pixelPos);   // 面板圆角 SDF 遮罩（1=内部，0=外部）
 //     float4 SampleInput(float2 uv);           // 采样输入纹理
 //
 //   必须实现入口（uv 为 [0,1] 纹理坐标，像素坐标 = uv * cguiTime.zw）：
@@ -436,6 +449,7 @@ CGUI_API [[nodiscard]] std::string GetShaderPassError(const char* name);       /
 // ============================================================================
 // GPU 背景着色器（HLSL）—— 绘制在 GUI 内容之前的面板背景
 //   内置「NOVA」动态背景默认启用；SetBackgroundShader 可整体替换（传空则清除）。
+//   内置预设：SetBackgroundPreset("NOVA" / "AURORA" / "MONO")。
 //   写法与后处理着色器一致，额外可用 cguiPanel / cguiPanel2 获得面板几何，
 //   cguiMouse 获得鼠标像素坐标与面板内标记，通常需要按圆角矩形裁剪
 //   （参考 shaders/aurora.hlsl 的 SDF 写法）。
@@ -443,6 +457,8 @@ CGUI_API [[nodiscard]] std::string GetShaderPassError(const char* name);       /
 // ============================================================================
 CGUI_API bool SetBackgroundShader(const char* hlslSource);                     // 替换背景（立即编译）
 CGUI_API bool SetBackgroundShaderFile(const char* hlslFilePath);               // 从 .hlsl 文件加载
+CGUI_API bool SetBackgroundPreset(const char* presetName);                     // 内置预设：NOVA / AURORA / MONO
+CGUI_API std::vector<std::string> GetBackgroundPresetNames();                  // 可用内置预设名称
 CGUI_API void ClearBackgroundShader();                                         // 移除背景（回到纯渐变面板）
 CGUI_API void SetBackgroundShaderEnabled(bool enabled);
 CGUI_API [[nodiscard]] bool IsBackgroundShaderEnabled();

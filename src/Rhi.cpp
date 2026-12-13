@@ -152,7 +152,7 @@ bool createDevice(std::string& err) {
 	}
 
 	D3D11_BUFFER_DESC bd = {};
-	bd.ByteWidth = 80;   // 5 × float4：time / region / panel / panel2 / mouse
+	bd.ByteWidth = 96;   // 6 × float4：time / region / panel / panel2 / mouse / config
 	bd.Usage = D3D11_USAGE_DEFAULT;
 	bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
 	if (FAILED(g.dev->CreateBuffer(&bd, nullptr, &g.cb))) {
@@ -319,11 +319,14 @@ bool runFullscreenPass(ID3D11PixelShader* ps, int srcTex, int dstTex,
 		float px, py, pw, ph;        // cguiPanel
 		float rad, ease, unused0, unused1;  // cguiPanel2
 		float mx, my, inside, unused2;      // cguiMouse
+		float cfgSpeed, cfgBrightness, cfgGlow, unused3;  // cguiConfig
 	} data = { timeSec, dtSec, (float)g.w, (float)g.h,
 		(float)region.l, (float)region.t, (float)region.r, (float)region.b,
 		g.panelX, g.panelY, g.panelW, g.panelH,
 		g.panelRadius, g.panelEase, 0.0f, 0.0f,
-		(float)c.mouseX, (float)c.mouseY, mouseInPanel ? 1.0f : 0.0f, 0.0f };
+		(float)c.mouseX, (float)c.mouseY, mouseInPanel ? 1.0f : 0.0f, 0.0f,
+		c.appearance.backgroundSpeed, c.appearance.backgroundBrightness,
+		c.appearance.mouseGlow, 0.0f };
 	g.ctx->UpdateSubresource(g.cb, 0, nullptr, &data, 0, 0);
 
 	g.ctx->OMSetRenderTargets(1, &g.rtv[dstTex], nullptr);

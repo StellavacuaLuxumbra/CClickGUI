@@ -73,6 +73,7 @@ struct GuiContext {
 
 	std::recursive_mutex mtx;
 	UIStyle style;
+	AppearanceOptions appearance;
 	NotifyStyle notifyStyle;
 
 	// ---- 设置值编辑请求（弹 Win32 对话框）----

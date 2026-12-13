@@ -100,6 +100,15 @@ bool IsGuiVisible() { return detail::ctx().guiVisible; }
 
 void ApplyStyle(const UIStyle& style) { auto& c = detail::ctx(); std::lock_guard<std::recursive_mutex> lock(c.mtx); c.style = style; c.style.custom = true; }
 UIStyle GetStyle() { return detail::ctx().style; }
+void SetAppearanceOptions(const AppearanceOptions& o) {
+	auto& c = detail::ctx();
+	std::lock_guard<std::recursive_mutex> lock(c.mtx);
+	c.appearance.glassOpacity = std::clamp(o.glassOpacity, 0.0f, 1.0f);
+	c.appearance.backgroundSpeed = std::clamp(o.backgroundSpeed, 0.0f, 3.0f);
+	c.appearance.backgroundBrightness = std::clamp(o.backgroundBrightness, 0.15f, 2.0f);
+	c.appearance.mouseGlow = std::clamp(o.mouseGlow, 0.0f, 2.0f);
+}
+AppearanceOptions GetAppearanceOptions() { return detail::ctx().appearance; }
 NotifyStyle GetNotifyStyle() { return detail::ctx().notifyStyle; }
 void SetNotifyStyle(const NotifyStyle& ns) { detail::ctx().notifyStyle = ns; }
 

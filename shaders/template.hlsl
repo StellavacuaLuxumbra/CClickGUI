@@ -14,11 +14,13 @@
 //       float4 cguiPanel;   // 面板矩形 (x, y, w, h)，像素坐标
 //       float4 cguiPanel2;  // x=圆角半径  y=开合进度 0..1
 //       float4 cguiMouse;   // xy=鼠标像素坐标  z=鼠标是否在面板内
+//       float4 cguiConfig;  // x=背景速度  y=背景亮度  z=鼠标聚光强度
 //   };
 //   float4 cguiUnpremultiply(float4 c);      // 预乘 → 直通
 //   float4 cguiPremultiply(float4 c);        // 直通 → 预乘
 //   bool   cguiInRegion(float2 pixelPos);    // 像素是否在内容区域内
 //   bool   cguiInPanel(float2 pixelPos);     // 像素是否在面板矩形内
+//   float  cguiPanelMask(float2 pixelPos);   // 面板圆角 SDF 遮罩（1=内，0=外）
 //   float4 SampleInput(float2 uv);           // 采样输入纹理
 //
 // 约定：输入 / 输出均为直通 Alpha（非预乘），管线负责最终预乘。

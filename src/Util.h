@@ -27,7 +27,11 @@ inline unsigned int alphaBlend(unsigned int dst, unsigned int src) {
 }
 
 inline ThemeColor getCustomTheme(const UIStyle& style) {
-	ThemeColor c; c.bg = style.guiBg; c.panel = style.guiBg; c.text = style.guiText; c.sub = style.guiText; c.accent = style.guiAccent; c.border = style.guiBorder; return c;
+	ThemeColor c;
+	c.bg = style.guiBg; c.panel = style.guiBg; c.text = style.guiText;
+	c.sub = (style.guiText & 0x00FFFFFFu) | (158u << 24);
+	c.accent = style.guiAccent; c.border = style.guiBorder;
+	return c;
 }
 
 inline ThemeColor getTheme(Theme th, unsigned char alpha) {

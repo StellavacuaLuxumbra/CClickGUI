@@ -1,6 +1,6 @@
 # CClickGUI
 
-> 当前版本：**3.1.0 「NOVA」** · [更新日志](CHANGELOG.md)
+> 当前版本：**3.2.0 「NOVA」** · [更新日志](CHANGELOG.md)
 
 现代化 C++20 ClickGUI 框架（Win32，GPU 渲染，无第三方依赖），提取自 **LuxumbraCilent 3.0** 的 ClickGUI 子系统并重构为独立框架。
 
@@ -8,6 +8,9 @@
 大标题工作区、玻璃模块卡片、设置井与全新的 GPU 动态背景，几乎重写了整个视觉层。
 3.1 继续向现代仪表盘演进：活动环、全部 / 已启用筛选、滚动边缘渐隐、
 更真实的滑块过渡与弹簧开合。
+3.2 带来三套内置 GPU 背景（NOVA / AURORA / MONO）、域扭曲星云着色器、
+完整的强调色 / 缩放 / 玻璃 / 背景速度 / 亮度 / 鼠标聚光个性化 API，
+演示程序本身就是一个实时外观测试台。
 
 ## 特性
 
@@ -17,9 +20,15 @@
   与键帽风格快捷键、底部状态栏。所有尺寸 / 字号 / 间距随 DPI 与面板缩放统一计算。
 - **现代仪表盘组件**：标题旁 12 点活动环实时显示启用比例；`全部 / 已启用` 渐变筛选；
   列表上下滚动渐隐；卡片顶部玻璃高光；弹簧式面板开合。
-- **着色器背景**：内置「NOVA」动态背景（HLSL：轨道光团 + 极光丝带 + 玻璃高光 +
-  颗粒 + 鼠标聚光），`SetBackgroundShader` 可整体替换；背景在 GUI 绘制前于 GPU 上
-  渲染，自动按面板圆角裁剪。着色器可读取 `cguiMouse` 做鼠标响应。
+- **外观测试台**：演示程序打开即显示「外观」页，实时切换背景预设、强调色、
+  玻璃浓度、背景速度 / 亮度、鼠标聚光与整体缩放，全部走公开 API。
+- **着色器背景**：三套内置 GPU 预设 —— `NOVA`（域扭曲星云 + 星点 + 体积光束）、
+  `AURORA`（流动极光帷幕）、`MONO`（极简石墨银光）。`SetBackgroundPreset` 一行切换，
+  `SetBackgroundShader` 可整体替换；背景在 GUI 绘制前于 GPU 上渲染，自动按面板圆角
+  裁剪。着色器可读取 `cguiMouse` / `cguiConfig` 做鼠标响应与参数调节。
+- **个性化 API**：`AppearanceOptions` 控制玻璃浓度、背景速度 / 亮度 / 鼠标聚光；
+  `ApplyStyle` 的强调色 + `guiScale` 实时改变整个 NOVA 界面（Logo、导航、筛选、
+  活动环、滑条、按钮都会跟随）。`ApplyStyle` 配合自定义主题时副文字颜色自动派生。
 - **分层窗口**：`WS_EX_LAYERED` 逐像素 Alpha，透明区域自动点击穿透；GPU 渲染结果按脏区域读回呈现，动画着色器驱动逐帧重绘。
 - **现代 Shader**：HLSL 全屏后处理管线（`D3DCompile` 运行时编译 `ps_4_0`），`AddShaderPass` 注册任意自定义全屏着色器，多个 pass 按注册顺序串接，管线自动处理 Alpha 预乘转换。
 - **完整控件集**：功能开关（动画滑块）、可拖拽数值滑条（Int/Float，按 step 量化）、下拉选择框（浮层 + 悬停高亮）、颜色选择（设置名含 `色` / `RGB` / `color` 即识别，弹出系统取色器）、文本编辑（双击弹框）、分页设置、子功能嵌套、每功能独立快捷键（左键绑定 / 右键清除）。
@@ -80,7 +89,31 @@ shader 编写约定（详见 [include/CClickGUI.h](include/CClickGUI.h)）：
 输入为整帧 GUI（直通 Alpha）；输出同样要求直通 Alpha，管线负责最终预乘。
 可用内置辅助：`SampleInput(uv)`、`cguiInRegion(pixelPos)`、`cguiPremultiply/Unpremultiply`。
 
-### 替换背景着色器
+### 背景预设与个性化
+
+```cpp
+SetBackgroundPreset("NOVA");      // NOVA / AURORA / MONO
+// 或自定义 HLSL：
+SetBackgroundShaderFile("shaders/aurora.hlsl");
+
+AppearanceOptions look;
+look.glassOpacity = 0.5f;         // 玻璃遮罩浓度
+look.backgroundSpeed = 1.0f;      // 背景动画速度
+look.backgroundBrightness = 1.0f; // 背景亮度
+look.mouseGlow = 1.0f;            // 鼠标聚光
+SetAppearanceOptions(look);
+```
+
+强调色与缩放通过 `UIStyle`：
+
+```cpp
+UIStyle st = GetStyle();
+st.custom = true;
+st.guiAccent = CG_RGB(85, 217, 255);
+st.guiBorder = CG_RGB(48, 91, 110);
+st.guiScale = 1.05f;
+ApplyStyle(st);
+```
 
 内置「NOVA」动态背景默认启用。可用任意 HLSL 替换（可拿到面板几何 `cguiPanel` /
 `cguiPanel2` 做圆角裁剪，`cguiMouse` 做鼠标响应）：
@@ -145,7 +178,7 @@ powershell -ExecutionPolicy Bypass -File release.ps1
 并按当前头文件版本号生成发布包：
 
 ```
-dist/CClickGUI-3.1.0-win64-mingw.zip
+dist/CClickGUI-3.2.0-win64-mingw.zip
 dist/SHA256SUMS.txt
 ```
 
@@ -185,7 +218,8 @@ src/Window.cpp        分层窗口 / GPU 呈现 / Tick / Per-Monitor DPI
 src/Hotkeys.cpp       全局热键线程
 src/Config.cpp        配置保存 / 加载 / 自动保存
 src/Toasts.cpp        Toast 通知
-shaders/              HLSL 示例（aurora.hlsl / sweep.hlsl / edge_glow.hlsl / template.hlsl）
+shaders/              HLSL 示例（aurora.hlsl / aurora_curtains.hlsl / mono.hlsl /
+                      sweep.hlsl / edge_glow.hlsl / template.hlsl）
 design/nova-demo.html NOVA 视觉的可交互网页原型
 examples/Demo.cpp     演示程序（含 HLSL shader 示例）
 ```

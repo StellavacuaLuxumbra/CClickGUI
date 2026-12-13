@@ -23,8 +23,7 @@ namespace {
 // ----------------------------------------------------------------------------
 // NOVA 调色板
 // ----------------------------------------------------------------------------
-constexpr unsigned int kAccent  = CG_RGB(139, 123, 255);   // 主紫
-constexpr unsigned int kAccent2 = CG_RGB(77, 163, 255);    // 天蓝
+constexpr unsigned int kAccent  = CG_RGB(139, 123, 255);   // 默认主紫（仅用于功能图标调色板）
 constexpr unsigned int kCyan    = CG_RGB(85, 217, 255);
 constexpr unsigned int kGreen   = CG_RGB(74, 222, 128);
 constexpr unsigned int kAmber   = CG_RGB(255, 196, 107);
@@ -372,6 +371,7 @@ int renderFeatureRow(Feature* f, int x, int y, int w, int indent,
 	bool hover = row.contains(c.mouseX, c.mouseY) && c.clipRect.contains(c.mouseX, c.mouseY);
 	bool enabled = f->enabled.load();
 	unsigned int accent = accentForName(f->name);
+	unsigned int themeAccent2 = rgbaLerp(tc.accent, CG_RGB(80, 170, 255), 0.42f);
 	float ease = c.guiAnim > 0.001f ? easeOutCubic(c.guiAnim) : 1.0f;
 	if (hover) c.hoveredDesc = f->desc.empty() ? "点击开关启用模块" : f->desc;
 
@@ -587,7 +587,7 @@ int renderFeatureRow(Feature* f, int x, int y, int w, int indent,
 				if (fillW > trackH) {
 					drawRoundRectGradient(c_rect(track.l, track.t, fillW, trackH), trackH / 2,
 						fade(rgbaLerp(tc.accent, CG_RGB(255, 255, 255), 0.18f), exp),
-						fade(kAccent2, exp), false);
+						fade(themeAccent2, exp), false);
 				}
 				int knobR = P(s, 5);
 				int knobX = track.l + (int)((float)(track.width() - 1) * easeOutCubic(frac) + 0.5f);
@@ -606,7 +606,7 @@ int renderFeatureRow(Feature* f, int x, int y, int w, int indent,
 				if (st.asBool()) {
 					drawRoundRectGradient(mini, mh / 2,
 						fade(rgbaLerp(tc.accent, CG_RGB(255, 255, 255), 0.12f), exp),
-						fade(kAccent2, exp), true);
+						fade(themeAccent2, exp), true);
 				}
 				int kr = mh / 2 - 3;
 				int kx = st.asBool() ? mini.r - kr - 4 : mini.l + kr + 4;
@@ -735,21 +735,27 @@ void renderClickGui() {
 	ThemeColor tc = getTheme(Theme::Purple, 255);
 	tc.text = fade(tc.text, ease);
 	tc.sub = fade(tc.sub, ease);
+	unsigned int accent = tc.accent;
+	unsigned int accent2 = rgbaLerp(accent, CG_RGB(80, 170, 255), 0.42f);
+	float glass = std::clamp(c.appearance.glassOpacity, 0.0f, 1.0f);
 
 	// 面板投影与底色（阴影必须在设置内容裁剪之前）
 	drawSoftShadow(panel, (int)L.radius, P(s, 28), fade(CG_ARGB(175, 0, 0, 0), ease));
 	if (backgroundShaderActive()) {
 		// 深色玻璃遮罩：让极光作为“底层光”透出，同时保证文字对比度
+		int topA = (int)(40.0f + 160.0f * glass + 0.5f);
+		int botA = (int)(20.0f + 140.0f * glass + 0.5f);
 		drawRoundRectGradient(panel, (int)L.radius,
-			fade(CG_ARGB(120, 6, 7, 12), ease), fade(CG_ARGB(92, 5, 6, 10), ease), true);
+			fade(CG_ARGB(topA, 6, 7, 12), ease), fade(CG_ARGB(botA, 5, 6, 10), ease), true);
 	} else {
 		drawRoundRectGradient(panel, (int)L.radius,
 			fade(CG_ARGB(250, 28, 30, 44), ease), fade(CG_ARGB(246, 15, 16, 24), ease), true);
 	}
 	// 侧栏压暗（横向渐变，避免方形边角破坏圆角面板）
 	if (L.sidebar.width() > 8) {
+		int sideA = (int)(60.0f + 170.0f * glass + 0.5f);
 		drawRoundRectGradient(panel, (int)L.radius,
-			fade(CG_ARGB(145, 6, 7, 11), ease), CG_ARGB(0, 6, 7, 11), false);
+			fade(CG_ARGB(sideA, 6, 7, 11), ease), CG_ARGB(0, 6, 7, 11), false);
 		fillRect(c_rect(L.sidebar.r, panel.t + P(s, 16), 1, panel.height() - P(s, 32)),
 			fade(CG_ARGB(26, 255, 255, 255), ease));
 	}
@@ -773,8 +779,8 @@ void renderClickGui() {
 		int logo = P(s, 40);
 		c_rect logoRc(brand.l, brand.t + (brand.height() - logo) / 2, logo, logo);
 		drawRoundRectGradient(logoRc, P(s, 13),
-			fade(rgbaLerp(kAccent, CG_RGB(255, 255, 255), 0.16f), ease),
-			fade(kAccent2, ease), true);
+			fade(rgbaLerp(accent, CG_RGB(255, 255, 255), 0.16f), ease),
+			fade(accent2, ease), true);
 		strokeRoundRect(logoRc, P(s, 13), 1.0f, fade(CG_ARGB(70, 255, 255, 255), ease));
 		drawText(logoRc, "C", fade(CG_RGB(255, 255, 255), ease),
 			ALIGN_HCENTER | ALIGN_VCENTER, P(s, 20), 700);
@@ -788,9 +794,9 @@ void renderClickGui() {
 		int nameW = P(s, 70);
 		c_rect badge(nameX + nameW, nameY + P(s, 4), badgeW, badgeH);
 		if (badge.r < brand.r) {
-			drawRoundRect(badge, P(s, 4), fade(withAlpha(kAccent, 46), ease));
-			strokeRoundRect(badge, P(s, 4), 1.0f, fade(rgbaScaleAlpha(kAccent, 0.30f), ease));
-			drawText(badge, "NOVA", fade(kAccent, ease), ALIGN_HCENTER | ALIGN_VCENTER,
+			drawRoundRect(badge, P(s, 4), fade(withAlpha(accent, 46), ease));
+			strokeRoundRect(badge, P(s, 4), 1.0f, fade(rgbaScaleAlpha(accent, 0.30f), ease));
+			drawText(badge, "NOVA", fade(accent, ease), ALIGN_HCENTER | ALIGN_VCENTER,
 				std::max(5, P(s, 6.5f)), 700);
 		}
 		drawText(c_rect(nameX, logoRc.t + P(s, 22), brand.r - nameX, P(s, 14)),
@@ -829,8 +835,8 @@ void renderClickGui() {
 			drawRoundRect(inflateRect(glider, P(s, 3)), P(s, 15),
 				fade(rgbaScaleAlpha(tc.accent, 0.13f), ease));
 			drawRoundRectGradient(glider, P(s, 13),
-				fade(rgbaLerp(kAccent, CG_RGB(255, 255, 255), 0.10f), ease),
-				fade(CG_RGB(63, 141, 255), ease), true);
+				fade(rgbaLerp(accent, CG_RGB(255, 255, 255), 0.10f), ease),
+				fade(accent2, ease), true);
 			strokeRoundRect(glider, P(s, 13), 1.0f, fade(CG_ARGB(54, 255, 255, 255), ease));
 			fillRect(c_rect(glider.l + P(s, 10), glider.t + 1,
 				glider.width() - P(s, 20), 1), fade(CG_ARGB(52, 255, 255, 255), ease));
@@ -885,7 +891,7 @@ void renderClickGui() {
 			int barH = std::max(P(s, 24), clipH * clipH / totalH);
 			int barPos = (clipH - barH) * c.catScrollY / (totalH - clipH);
 			c_rect bar(L.navX + L.navW + P(s, 2), L.navTop + barPos, barW, barH);
-			drawRoundRect(bar, barW / 2, fade(rgbaScaleAlpha(kAccent, 0.65f), ease));
+			drawRoundRect(bar, barW / 2, fade(rgbaScaleAlpha(accent, 0.65f), ease));
 			addHit(GuiContext::Hit::ScrollBar, bar, nullptr, nullptr, 1);
 		}
 		c.clipRect = L.sidebar;
@@ -947,7 +953,7 @@ void renderClickGui() {
 			? "WORKSPACE  /  " + (c.selCat + 1 < 10 ? std::string("0") : std::string("")) + std::to_string(c.selCat + 1)
 			: "SEARCH  /  RESULTS";
 		drawText(c_rect(copyX, eyebrowY, copyW, P(s, 12)),
-			eyebrow, fade(rgbaLerp(kAccent, CG_RGB(255, 255, 255), 0.18f), ease),
+			eyebrow, fade(rgbaLerp(accent, CG_RGB(255, 255, 255), 0.18f), ease),
 			ALIGN_LEFT | ALIGN_VCENTER, std::max(6, P(s, 8.5f)), 700);
 
 		std::string title = query.empty() ? catName : "搜索结果";
@@ -1050,7 +1056,7 @@ void renderClickGui() {
 		c_rect glide(glideX, chipsBar.t + chipPad, chipW, chipsBar.height() - chipPad * 2);
 		drawRoundRectGradient(glide, P(s, 7),
 			fade(rgbaScaleAlpha(tc.accent, 0.32f), ease),
-			fade(rgbaScaleAlpha(kAccent2, 0.26f), ease), true);
+			fade(rgbaScaleAlpha(accent2, 0.26f), ease), true);
 		strokeRoundRect(glide, P(s, 7), 1.0f, fade(rgbaScaleAlpha(tc.accent, 0.28f), ease));
 		for (int i = 0; i < 2; ++i) {
 			c_rect chipRc(chipsBar.l + chipPad + i * (chipW + chipGap),
@@ -1141,7 +1147,7 @@ void renderClickGui() {
 			int barPos = (clipH - barH) * c.scrollY / (totalH - clipH);
 			c_rect bar(L.listX + L.listW + P(s, 4), L.listClip.t + barPos, barW, barH);
 			drawRoundRectGradient(bar, barW / 2,
-				fade(tc.accent, ease * 0.9f), fade(kAccent2, ease * 0.9f), true);
+				fade(tc.accent, ease * 0.9f), fade(accent2, ease * 0.9f), true);
 			addHit(GuiContext::Hit::ScrollBar, bar);
 		}
 

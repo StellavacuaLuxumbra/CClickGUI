@@ -26,6 +26,7 @@ inline constexpr const char kShaderPrologue[] =
 	"    float4 cguiPanel;\n"     // (x, y, w, h) 面板矩形，像素坐标；w/h<=0 表示面板不可见
 	"    float4 cguiPanel2;\n"    // x=圆角半径 y=开合进度 0..1 z=面板内可用 w=保留
 	"    float4 cguiMouse;\n"     // xy=鼠标像素坐标 z=是否在面板内 w=保留
+	"    float4 cguiConfig;\n"    // x=背景速度 y=亮度 z=鼠标聚光 w=保留
 	"};\n"
 	"float4 cguiUnpremultiply(float4 c) {\n"
 	"    float a = clamp(c.a, 0.0, 1.0);\n"
@@ -43,6 +44,15 @@ inline constexpr const char kShaderPrologue[] =
 	"    return cguiPanel.z > 0.0 && cguiPanel.w > 0.0 &&\n"
 	"           pos.x >= cguiPanel.x && pos.x <= cguiPanel.x + cguiPanel.z &&\n"
 	"           pos.y >= cguiPanel.y && pos.y <= cguiPanel.y + cguiPanel.w;\n"
+	"}\n"
+	"float cguiPanelMask(float2 px) {\n"
+	"    float2 sz = cguiPanel.zw;\n"
+	"    if (sz.x < 2.0 || sz.y < 2.0) return 0.0;\n"
+	"    float2 halfSz = sz * 0.5;\n"
+	"    float rad = clamp(cguiPanel2.x, 0.0, min(halfSz.x, halfSz.y));\n"
+	"    float2 d = abs(px - (cguiPanel.xy + halfSz)) - (halfSz - rad);\n"
+	"    float dist = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - rad;\n"
+	"    return saturate(0.5 - dist);\n"
 	"}\n"
 	"float4 SampleInput(float2 uv) { return InputTexture.Sample(InputSampler, uv); }\n";
 
