@@ -66,7 +66,7 @@ int main() {
 	printf("CClickGUI Hello World（Alt+C 呼出面板，D3D11 GPU 渲染）\n");
 
 	s_hello.addSetting(Setting::String("问候语", "Toast 显示的内容", "Hello, World!"));
-	s_hello.addSetting(Setting::Float("时长(秒)", "Toast 停留时间", 2.0f, 0.5f, 10.0f, 0.5f));
+	s_hello.addSetting(Setting::Float("时长(秒)", "Toast 停留时间", 5.0f, 0.5f, 10.0f, 0.5f));
 	s_hello.onEnable = [](Feature& f) {
 		Setting* msg = f.findSetting("问候语");
 		Setting* dur = f.findSetting("时长(秒)");
@@ -86,6 +86,7 @@ int main() {
 	registerDemoShader();
 
 	RefreshAllHotkeys();
+	s_hello.setEnabled(true);   // 演示：默认启用一个模块，展示活动环 / 卡片状态
 
 	while (g_running) {
 		Tick();

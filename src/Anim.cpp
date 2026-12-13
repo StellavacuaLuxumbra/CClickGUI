@@ -97,17 +97,21 @@ void updateAnims() {
 	if (fabsf(diff) < 0.0015f) c.guiAnim = target;
 	else c.guiAnim = std::clamp(c.guiAnim + rawStep, 0.0f, 1.0f);
 
-	// 分类切换指示条
-	if (c.prevSelCat != c.selCat) {
-		c.prevSelCat = c.selCat;
-		c.catSwitchT = 0.0f;
-	}
+	// 分类切换指示条（起点由 Input::selectCategory 设置）
 	constexpr float CS_SPEED = 0.015f;
 	if (c.catSwitchT < 1.0f) {
 		float s = std::clamp(dt * CS_SPEED, 0.0f, 1.0f);
 		float csRaw = std::clamp((1.0f - c.catSwitchT) * s + 0.028f, 0.0f, 0.30f);
 		c.catSwitchT = std::min(1.0f, c.catSwitchT + csRaw);
-		if (c.catSwitchT > 0.999f) c.catSwitchT = 1.0f;
+		if (c.catSwitchT > 0.999f) { c.catSwitchT = 1.0f; c.prevSelCat = c.selCat; }
+	}
+
+	// 全部 / 已启用 筛选滑块
+	if (c.filterAnim < 1.0f) {
+		float s = std::clamp(dt * 0.022f, 0.0f, 1.0f);
+		float fr = std::clamp((1.0f - c.filterAnim) * s + 0.035f, 0.0f, 0.32f);
+		c.filterAnim = std::min(1.0f, c.filterAnim + fr);
+		if (c.filterAnim > 0.999f) { c.filterAnim = 1.0f; c.prevFilter = c.moduleFilter; }
 	}
 
 	// 搜索光标闪烁

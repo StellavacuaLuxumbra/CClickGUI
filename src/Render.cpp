@@ -123,6 +123,26 @@ void drawChevron(int cx, int cy, int d, bool open, unsigned int col, float alpha
 	drawLine((float)cx, (float)(cy + oy * d), (float)(cx + d), (float)(cy - oy * d / 2), c, 1.45f);
 }
 
+// 12 点活动环：按比例点亮圆点，作为头部统计的现代仪表
+void drawActivityRing(c_rect rc, float ratio, unsigned int accent, float alpha, float s) {
+	constexpr float kPi = 3.14159265358979f;
+	int dots = 12;
+	int dot = std::max(2, P(s, 2.1f));
+	float cx = (float)rc.l + (float)rc.width() * 0.5f;
+	float cy = (float)rc.t + (float)rc.height() * 0.5f;
+	float radius = std::min((float)rc.width(), (float)rc.height()) * 0.5f - (float)dot * 0.5f;
+	ratio = std::clamp(ratio, 0.0f, 1.0f);
+	int lit = (int)std::lround(ratio * (float)dots);
+	for (int i = 0; i < dots; ++i) {
+		float ang = -kPi * 0.5f + (float)i * (2.0f * kPi / (float)dots);
+		int x = (int)std::lround(cx + std::cos(ang) * radius);
+		int y = (int)std::lround(cy + std::sin(ang) * radius);
+		unsigned int col = (i < lit) ? accent : CG_ARGB(255, 255, 255, 32);
+		drawRoundRect(c_rect(x - dot / 2, y - dot / 2, dot, dot), dot / 2,
+			fade(col, alpha * (i < lit ? 1.0f : 0.9f)));
+	}
+}
+
 void drawSwitch(c_rect r, float frac, unsigned int accent, float alpha) {
 	float e = easeOutCubic(std::clamp(frac, 0.0f, 1.0f));
 	int rad = r.height() / 2;
@@ -177,7 +197,8 @@ GuiLayout computeLayout() {
 	GuiLayout L;
 	float ease = easeOutCubic(c.guiAnim);
 	float styleS = std::max(0.5f, c.style.guiScale) * std::max(0.5f, c.systemScale);
-	float pop = 0.92f + 0.08f * ease;
+	float springT = std::clamp(c.guiAnim, 0.0f, 1.0f);
+	float pop = 0.90f + 0.10f * ease + 0.02f * std::sin(springT * 3.14159265358979f);
 	float s = styleS * pop;
 	L.s = s;
 	L.openEase = ease;
@@ -226,7 +247,7 @@ GuiLayout computeLayout() {
 	L.footerY = y + h - P(s, 34);
 	L.listX = L.main.l + pad;
 	L.listW = std::max(P(s, 120), L.main.width() - pad * 2 - P(s, 8));
-	L.listTop = y + P(s, 130);
+	L.listTop = y + P(s, 143);
 	int listBottom = L.footerY - P(s, 6);
 	L.listClip.set(L.listX, L.listTop, L.listW, std::max(P(s, 40), listBottom - L.listTop));
 	return L;
@@ -367,6 +388,8 @@ int renderFeatureRow(Feature* f, int x, int y, int w, int indent,
 	}
 	int rowRad = P(s, 16);
 	drawRoundRectGradient(row, rowRad, fade(topCol, ease), fade(botCol, ease), true);
+	fillRect(c_rect(row.l + rowRad, row.t + 1, std::max(0, row.width() - rowRad * 2), 1),
+		fade(CG_ARGB(20, 255, 255, 255), ease));
 	strokeRoundRect(row, rowRad, 1.0f,
 		fade(enabled ? rgbaScaleAlpha(accent, 0.24f) : CG_ARGB(30, 255, 255, 255), ease));
 
@@ -413,6 +436,10 @@ int renderFeatureRow(Feature* f, int x, int y, int w, int indent,
 	drawText(chip, enabled ? "ON" : "OFF",
 		fade(enabled ? accent : kFaint, ease),
 		ALIGN_HCENTER | ALIGN_VCENTER, std::max(6, P(s, 7.5f)), 700);
+	if (enabled) {
+		drawRoundRect(inflateRect(sw, P(s, 3)), (sw.height() + P(s, 6)) / 2,
+			fade(rgbaScaleAlpha(accent, 0.11f), ease));
+	}
 	drawSwitch(sw, f->toggleAnim, accent, ease);
 	if (hasSettings) drawChevron((chev.l + chev.r) / 2, (chev.t + chev.b) / 2,
 		P(s, 4), f->expandAnim > 0.5f, kFaint, ease);
@@ -799,6 +826,8 @@ void renderClickGui() {
 		int gliderY = srcY + (int)((float)(selY - srcY) * ct + 0.5f);
 		if (totalCat > 0) {
 			c_rect glider(L.navX, gliderY, L.navW, L.navItemH);
+			drawRoundRect(inflateRect(glider, P(s, 3)), P(s, 15),
+				fade(rgbaScaleAlpha(tc.accent, 0.13f), ease));
 			drawRoundRectGradient(glider, P(s, 13),
 				fade(rgbaLerp(kAccent, CG_RGB(255, 255, 255), 0.10f), ease),
 				fade(CG_RGB(63, 141, 255), ease), true);
@@ -899,11 +928,14 @@ void renderClickGui() {
 			catName = cats[c.selCat];
 		}
 
-		int listCount = 0, activeCount = 0;
+		int baseCount = 0, baseActive = 0, listCount = 0, activeCount = 0;
 		for (auto* feat : Registry::instance().allFeatures()) {
 			if (!feat || !feat->visibleInClickGui) continue;
 			bool match = query.empty() ? (feat->category == catName) : featureMatchesSearch(feat, query);
 			if (!match) continue;
+			++baseCount;
+			if (feat->enabled.load()) ++baseActive;
+			if (c.moduleFilter == 1 && !feat->enabled.load()) continue;
 			++listCount;
 			if (feat->enabled.load()) ++activeCount;
 		}
@@ -924,10 +956,15 @@ void renderClickGui() {
 
 		char subBuf[256];
 		if (query.empty())
-			std::snprintf(subBuf, sizeof(subBuf), "%d 个模块 · %d 个已启用", listCount, activeCount);
+			std::snprintf(subBuf, sizeof(subBuf), "%d 个模块 · %d 个已启用", baseCount, baseActive);
 		else
-			std::snprintf(subBuf, sizeof(subBuf), "%d 个结果 · “%s”", listCount, query.c_str());
-		drawText(c_rect(copyX, panel.t + P(s, 80), copyW, P(s, 18)),
+			std::snprintf(subBuf, sizeof(subBuf), "%d 个结果 · %d 个已启用", baseCount, baseActive);
+		int ringD = P(s, 15);
+		c_rect ringRc(copyX, panel.t + P(s, 81), ringD, ringD);
+		drawActivityRing(ringRc, baseCount > 0 ? (float)baseActive / (float)baseCount : 0.0f,
+			tc.accent, ease, s);
+		drawText(c_rect(copyX + P(s, 22), panel.t + P(s, 80),
+			std::max(P(s, 40), copyW - P(s, 22)), P(s, 18)),
 			subBuf, fade(rgbaLerp(kSub, kText, 0.45f), ease),
 			ALIGN_LEFT | ALIGN_VCENTER, std::max(7, P(s, 9.5f)));
 
@@ -993,17 +1030,47 @@ void renderClickGui() {
 		fillRect(c_rect(L.main.l + P(s, 2), panel.t + P(s, 108), L.main.width() - P(s, 4), 1),
 			fade(CG_ARGB(28, 255, 255, 255), ease));
 
-		// 列表标题行
-		int headY = panel.t + P(s, 114);
+		// 列表标题行 + 全部 / 已启用筛选
+		int headY = panel.t + P(s, 112);
 		int dot = P(s, 5);
-		c_rect dotRc(L.main.l + P(s, 26), headY + P(s, 5), dot, dot);
+		c_rect dotRc(L.main.l + P(s, 26), headY + P(s, 9), dot, dot);
 		drawRoundRect(dotRc, dot / 2, fade(tc.accent, ease));
-		drawText(c_rect(dotRc.r + P(s, 7), headY, P(s, 120), P(s, 14)), "MODULES",
-			fade(rgbaScaleAlpha(kText, 0.72f), ease), ALIGN_LEFT | ALIGN_VCENTER, std::max(6, P(s, 7.5f)), 700);
+		drawText(c_rect(dotRc.r + P(s, 7), headY + P(s, 4), P(s, 120), P(s, 14)), "MODULES",
+			fade(rgbaScaleAlpha(kText, 0.72f), ease), ALIGN_LEFT | ALIGN_VCENTER,
+			std::max(6, P(s, 7.5f)), 700);
+
+		int chipW = P(s, 62), chipGap = P(s, 3), chipPad = P(s, 3);
+		int chipsX = L.main.l + P(s, 98);
+		c_rect chipsBar(chipsX, headY, chipW * 2 + chipGap + chipPad * 2, P(s, 23));
+		drawRoundRect(chipsBar, P(s, 9), CG_ARGB(54, 0, 0, 0));
+		strokeRoundRect(chipsBar, P(s, 9), 1.0f, CG_ARGB(16, 255, 255, 255));
+		float ft = easeInOutCubic(c.filterAnim);
+		float fpos = (float)c.prevFilter + (float)(c.moduleFilter - c.prevFilter) * ft;
+		int glideX = chipsBar.l + chipPad + (int)(fpos * (float)(chipW + chipGap) + 0.5f);
+		c_rect glide(glideX, chipsBar.t + chipPad, chipW, chipsBar.height() - chipPad * 2);
+		drawRoundRectGradient(glide, P(s, 7),
+			fade(rgbaScaleAlpha(tc.accent, 0.32f), ease),
+			fade(rgbaScaleAlpha(kAccent2, 0.26f), ease), true);
+		strokeRoundRect(glide, P(s, 7), 1.0f, fade(rgbaScaleAlpha(tc.accent, 0.28f), ease));
+		for (int i = 0; i < 2; ++i) {
+			c_rect chipRc(chipsBar.l + chipPad + i * (chipW + chipGap),
+				chipsBar.t + chipPad, chipW, chipsBar.height() - chipPad * 2);
+			bool selected = (i == c.moduleFilter);
+			bool chipHover = chipRc.contains(c.mouseX, c.mouseY);
+			if (!selected && chipHover)
+				drawRoundRect(chipRc, P(s, 7), CG_ARGB(14, 255, 255, 255));
+			std::string label = (i == 0 ? "全部 " : "已启用 ") +
+				std::to_string(i == 0 ? baseCount : baseActive);
+			drawText(chipRc, label, fade(selected ? CG_RGB(255, 255, 255) : kSub, ease),
+				ALIGN_HCENTER | ALIGN_VCENTER, std::max(7, P(s, 8.5f)), selected ? 600 : 500);
+			addHit(GuiContext::Hit::FilterModules, chipRc, nullptr, nullptr, i);
+		}
+
 		char metaBuf[64];
 		std::snprintf(metaBuf, sizeof(metaBuf), "%d MODULES · %d ACTIVE", listCount, activeCount);
-		drawText(c_rect(L.main.l + P(s, 26), headY, L.main.width() - P(s, 52), P(s, 14)), metaBuf,
-			fade(rgbaScaleAlpha(kText, 0.62f), ease), ALIGN_RIGHT | ALIGN_VCENTER, std::max(6, P(s, 7.5f)), 600);
+		drawText(c_rect(L.main.l + P(s, 26), headY + P(s, 4), L.main.width() - P(s, 52), P(s, 14)), metaBuf,
+			fade(rgbaScaleAlpha(kText, 0.62f), ease), ALIGN_RIGHT | ALIGN_VCENTER,
+			std::max(6, P(s, 7.5f)), 600);
 
 		// ======================= 功能列表 =======================
 		c.clipRect = intersectRect(savedClip, L.listClip);
@@ -1012,6 +1079,7 @@ void renderClickGui() {
 			if (!feat || !feat->visibleInClickGui) continue;
 			bool match = query.empty() ? (feat->category == catName) : featureMatchesSearch(feat, query);
 			if (!match) continue;
+			if (c.moduleFilter == 1 && !feat->enabled.load()) continue;
 			totalH += measureFeatureHeight(feat, L.listW, s, query);
 		}
 		int clipH = L.listClip.height();
@@ -1019,20 +1087,50 @@ void renderClickGui() {
 		if (c.scrollY < 0) c.scrollY = 0;
 
 		if (totalH == 0) {
-			drawEmptyState(L, s, ease, tc.accent,
-				query.empty() ? "当前分类还没有模块" : "没有找到匹配的模块",
-				query.empty() ? "通过 Registry::add 添加功能模块" : "换个关键词试试，或按 ESC 清除搜索");
+			bool onlyActive = (c.moduleFilter == 1);
+			std::string emptyTitle, emptySub;
+			if (onlyActive) {
+				if (baseActive == 0) {
+					emptyTitle = "暂无启用的模块";
+					emptySub = "先启用一个模块，或切换回「全部」";
+				} else {
+					emptyTitle = "没有找到匹配的已启用模块";
+					emptySub = "换个关键词，或切换回「全部」";
+				}
+			} else if (!query.empty()) {
+				emptyTitle = "没有找到匹配的模块";
+				emptySub = "换个关键词试试，或按 ESC 清除搜索";
+			} else {
+				emptyTitle = "当前分类还没有模块";
+				emptySub = "通过 Registry::add 添加功能模块";
+			}
+			drawEmptyState(L, s, ease, tc.accent, emptyTitle, emptySub);
 		} else {
 			int yy = L.listTop - c.scrollY;
 			for (auto* feat : Registry::instance().allFeatures()) {
 				if (!feat || !feat->visibleInClickGui) continue;
 				bool match = query.empty() ? (feat->category == catName) : featureMatchesSearch(feat, query);
 				if (!match) continue;
+				if (c.moduleFilter == 1 && !feat->enabled.load()) continue;
 				int fh = measureFeatureHeight(feat, L.listW, s, query);
 				if (yy + fh >= L.listClip.t && yy <= L.listClip.b)
 					renderFeatureRow(feat, L.listX, yy, L.listW, 0, tc, query, s);
 				yy += fh;
 				if (yy > L.listClip.b) break;
+			}
+		}
+
+		// 列表上下滚动渐隐（现代滚动边缘）
+		if (totalH > 0) {
+			int fadeH = P(s, 14);
+			if (c.scrollY > 0) {
+				drawRoundRectGradient(c_rect(L.listClip.l, L.listClip.t, L.listClip.width(), fadeH), 0,
+					fade(CG_ARGB(115, 5, 6, 10), ease), CG_ARGB(0, 5, 6, 10), true);
+			}
+			if (c.scrollY + clipH < totalH) {
+				drawRoundRectGradient(c_rect(L.listClip.l, L.listClip.b - fadeH + 1,
+					L.listClip.width(), fadeH), 0,
+					CG_ARGB(0, 5, 6, 10), fade(CG_ARGB(115, 5, 6, 10), ease), true);
 			}
 		}
 

@@ -26,6 +26,14 @@ void changeSetting(Setting* s, int dir) {
 // ----------------------------------------------------------------------------
 // 让指定分类在左侧分类栏中可见（仅在选中项变化时调用，滚轮滚动位置不会被抢回）
 // ----------------------------------------------------------------------------
+// 切换分类：记录动画起点，让侧栏滑块从旧位置滑到新位置
+static void selectCategory(GuiContext& c, int catIndex) {
+	if (c.selCat == catIndex) return;
+	c.prevSelCat = c.selCat;
+	c.selCat = catIndex;
+	c.catSwitchT = 0.0f;
+}
+
 static void ensureCategoryVisible(int catIndex) {
 	GuiContext& c = ctx();
 	auto cats = Registry::instance().categories();
@@ -200,7 +208,11 @@ bool handleClick(int x, int y, int dir) {
 						// 搜索模式下点击功能 → 跳转到其所在分类
 						auto cats = Registry::instance().categories();
 						for (size_t i = 0; i < cats.size(); ++i) {
-							if (cats[i] == it->feat->category) { c.selCat = (int)i; ensureCategoryVisible(c.selCat); break; }
+							if (cats[i] == it->feat->category) {
+								selectCategory(c, (int)i);
+								ensureCategoryVisible(c.selCat);
+								break;
+							}
 						}
 						exitSearchMode();
 						searchText.clear();
@@ -249,9 +261,20 @@ bool handleClick(int x, int y, int dir) {
 		case GuiContext::Hit::SelectCat:
 			exitSearchMode();
 			searchText.clear();
-			c.selCat = it->dir; c.scrollY = 0;
+			selectCategory(c, it->dir);
+			c.scrollY = 0;
 			ensureCategoryVisible(c.selCat);
 			return true;
+		case GuiContext::Hit::FilterModules: {
+			int nf = (it->dir == 1) ? 1 : 0;
+			if (nf != c.moduleFilter) {
+				c.prevFilter = c.moduleFilter;
+				c.moduleFilter = nf;
+				c.filterAnim = 0.0f;
+			}
+			c.scrollY = 0;
+			return true;
+		}
 		case GuiContext::Hit::ClearSearch:
 			searchText.clear();
 			updateLayered();
@@ -338,6 +361,7 @@ bool handleClick(int x, int y, int dir) {
 					} else {
 						if (f->category != cats[c.selCat]) continue;
 					}
+					if (c.moduleFilter == 1 && !f->enabled.load()) continue;
 					totalH += measureFeatureHeight(f, L.listW, s, currentSearch);
 				}
 			}
@@ -494,6 +518,7 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 					} else {
 						if (f->category != cats[c.selCat]) continue;
 					}
+					if (c.moduleFilter == 1 && !f->enabled.load()) continue;
 					totalH += measureFeatureHeight(f, L.listW, s, currentSearch);
 				}
 			}

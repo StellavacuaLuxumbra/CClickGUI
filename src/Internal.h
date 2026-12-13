@@ -32,6 +32,9 @@ struct GuiContext {
 	int w, h;
 	bool init, guiVisible;
 	int selCat, scrollY, catScrollY;     // 当前分类索引 / 列表滚动偏移 / 分类栏滚动偏移
+	int moduleFilter;                    // 0=全部 1=仅已启用
+	int prevFilter;
+	float filterAnim;                    // 筛选滑块的过渡动画
 	HWND hwnd;
 
 	std::vector<unsigned int> preFb;     // 预乘 Alpha 帧缓冲（GPU 读回，UpdateLayeredWindow 呈现）
@@ -58,7 +61,7 @@ struct GuiContext {
 			CloseGui, CloseToast, SelectCat, CaptureShortcut,
 			DragPanel, PickColor, RestartFeat, PageSelect,
 			SearchBoxClick, ClearSearch, ScrollBar, SelectDropdown, SelectOption, DragSlider,
-			CancelHotkeyCapture, NoopHit
+			FilterModules, CancelHotkeyCapture, NoopHit
 		} type;
 		c_rect rect;
 		c_rect track;                    // DragSlider：精确滑轨（渲染时写入）
@@ -132,7 +135,8 @@ struct GuiContext {
 		Feature* target = nullptr;
 	} hotkeyCapture;
 
-	GuiContext() : w(0), h(0), init(false), guiVisible(false), selCat(0), scrollY(0), catScrollY(0), hwnd(nullptr),
+	GuiContext() : w(0), h(0), init(false), guiVisible(false), selCat(0), scrollY(0), catScrollY(0),
+		moduleFilter(0), prevFilter(0), filterAnim(1.0f), hwnd(nullptr),
 		nextId(1), draggingPanel(false), dragStartX(0), dragStartY(0), panelOffsetX(0), panelOffsetY(0),
 		draggingScrollBar(false), scrollDragStartY(0), scrollDragStartScroll(0), scrollBarInfo{ 0,0,0,0 },
 		draggingCatScrollBar(false), catScrollDragStartY(0), catScrollDragStartScroll(0), catScrollBarInfo{ 0,0,0,0 },

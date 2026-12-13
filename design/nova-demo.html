@@ -105,8 +105,9 @@
     pointer-events: none;
   }
   @keyframes windowIn {
-    from { opacity: 0; transform: scale(.93) translateY(22px); filter: blur(12px); }
-    to   { opacity: 1; transform: scale(1) translateY(0); filter: blur(0); }
+    0%   { opacity: 0; transform: scale(.93) translateY(22px); filter: blur(12px); }
+    72%  { opacity: 1; transform: scale(1.008) translateY(-2px); filter: blur(0); }
+    100% { opacity: 1; transform: scale(1) translateY(0); filter: blur(0); }
   }
 
   .window-bg {
@@ -509,15 +510,18 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 14px;
     margin: 14px 4px 10px;
     flex: none;
   }
+  .head-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .list-head .cap {
     font-size: 8px;
     font-weight: 700;
     letter-spacing: .2em;
     color: var(--faint);
     text-transform: uppercase;
+    white-space: nowrap;
   }
   .list-head .meta {
     font-size: 9px;
@@ -525,7 +529,72 @@
     letter-spacing: .08em;
     color: var(--faint);
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
+  .filters {
+    position: relative;
+    display: flex;
+    gap: 3px;
+    padding: 3px;
+    border-radius: 9px;
+    background: rgba(0, 0, 0, .22);
+    border: 1px solid rgba(255, 255, 255, .04);
+  }
+  .filter-glider {
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    left: 3px;
+    width: 64px;
+    border-radius: 7px;
+    z-index: 0;
+    background: linear-gradient(135deg, rgba(139, 123, 255, .30), rgba(77, 163, 255, .25));
+    box-shadow: inset 0 0 0 1px rgba(139, 123, 255, .24), 0 4px 14px rgba(100, 80, 255, .10);
+    transition: left .38s var(--ease), width .22s var(--ease);
+  }
+  .chip {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--faint);
+    font: inherit;
+    font-size: 9px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: color .2s;
+  }
+  .chip:hover { color: #c9cddd; }
+  .chip.active { color: #fff; }
+  .chip b {
+    padding: 1px 4px;
+    border-radius: 4px;
+    font-size: 7.5px;
+    font-weight: 700;
+    color: var(--faint);
+    background: rgba(255, 255, 255, .06);
+    font-variant-numeric: tabular-nums;
+  }
+  .chip.active b { color: #fff; background: rgba(255, 255, 255, .18); }
+
+  .subline {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 2px;
+  }
+  .act-ring {
+    flex: none;
+    filter: drop-shadow(0 0 6px rgba(139, 123, 255, .35));
+    overflow: visible;
+  }
+  #actArc { transition: stroke-dashoffset .5s var(--ease); }
 
   .list {
     flex: 1;
@@ -535,6 +604,8 @@
     padding: 1px 6px 10px 2px;
     scrollbar-width: thin;
     scrollbar-color: rgba(139, 123, 255, .42) transparent;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, black 10px, black calc(100% - 10px), transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0, black 10px, black calc(100% - 10px), transparent 100%);
   }
   .list::-webkit-scrollbar { width: 10px; }
   .list::-webkit-scrollbar-track { background: transparent; }
@@ -569,6 +640,16 @@
       linear-gradient(90deg, color-mix(in srgb, var(--tile) 9%, transparent), transparent 44%),
       linear-gradient(180deg, rgba(34, 36, 50, .72), rgba(20, 22, 31, .84));
     box-shadow: 0 12px 34px color-mix(in srgb, var(--tile) 8%, transparent);
+  }
+  .feature::after {
+    content: "";
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    top: 0;
+    height: 1px;
+    pointer-events: none;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .10), transparent);
   }
   .feature.enabled::before {
     content: "";
@@ -1110,7 +1191,7 @@
         <div class="logo">C</div>
         <div>
           <div class="brand-name">CClickGUI <span class="nova-badge">NOVA</span></div>
-          <div class="brand-sub">v3.0 · GPU INTERFACE</div>
+          <div class="brand-sub">v3.1 · GPU INTERFACE</div>
         </div>
       </div>
 
@@ -1132,7 +1213,21 @@
         <div class="top-copy">
           <div class="eyebrow" id="eyebrow">WORKSPACE <span class="slash">/</span> 01</div>
           <h1 id="pageTitle">战斗</h1>
-          <p class="sub" id="pageSub">4 个模块 · 2 个已启用</p>
+          <div class="subline">
+            <svg class="act-ring" width="15" height="15" viewBox="0 0 20 20" aria-hidden="true">
+              <circle cx="10" cy="10" r="8" fill="none" stroke="rgba(255,255,255,.13)" stroke-width="2"/>
+              <circle id="actArc" cx="10" cy="10" r="8" fill="none" stroke="url(#ringGrad)" stroke-width="2"
+                      stroke-linecap="round" stroke-dasharray="50.265" stroke-dashoffset="50.265"
+                      transform="rotate(-90 10 10)"/>
+              <defs>
+                <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="#8b7bff"/>
+                  <stop offset="1" stop-color="#55c8ff"/>
+                </linearGradient>
+              </defs>
+            </svg>
+            <p class="sub" id="pageSub">4 个模块 · 2 个已启用</p>
+          </div>
         </div>
         <div class="top-actions">
           <div class="search" id="searchBox">
@@ -1153,7 +1248,14 @@
 
       <div class="divider"></div>
       <div class="list-head">
-        <span class="cap">MODULES</span>
+        <div class="head-left">
+          <span class="cap">MODULES</span>
+          <div class="filters" id="filters">
+            <span class="filter-glider" id="filterGlider"></span>
+            <button class="chip active" data-filter="all">全部 <b id="filterAllCount">18</b></button>
+            <button class="chip" data-filter="active">已启用 <b id="filterActiveCount">5</b></button>
+          </div>
+        </div>
         <span class="meta" id="listMeta">4 MODULES · 2 ACTIVE</span>
       </div>
 
@@ -1161,7 +1263,7 @@
 
       <footer class="foot">
         <span class="hint" id="hint">左键点击模块开关 · 点击右侧箭头展开设置</span>
-        <span class="engine">NOVA ENGINE · v3.0</span>
+        <span class="engine">NOVA ENGINE · v3.1</span>
       </footer>
     </main>
   </section>
@@ -1376,6 +1478,7 @@
   const state = {
     catIndex: 0,
     search: "",
+    filter: "all",
     hovered: null
   };
 
@@ -1392,6 +1495,11 @@
   const searchBox = document.getElementById("searchBox");
   const searchInput = document.getElementById("searchInput");
   const searchClear = document.getElementById("searchClear");
+  const filtersEl = document.getElementById("filters");
+  const filterGlider = document.getElementById("filterGlider");
+  const filterAllCount = document.getElementById("filterAllCount");
+  const filterActiveCount = document.getElementById("filterActiveCount");
+  const actArc = document.getElementById("actArc");
   const toastsEl = document.getElementById("toasts");
   const reopenEl = document.getElementById("reopen");
   const cursorGlow = document.getElementById("cursorGlow");
@@ -1456,9 +1564,22 @@
     return hay.includes(q.toLowerCase());
   }
 
-  function visibleFeatures() {
+  function baseFeatures() {
     if (state.search.trim()) return ALL_FEATURES.filter(f => matchFeature(f, state.search.trim()));
     return CATEGORIES[state.catIndex].features;
+  }
+
+  function visibleFeatures() {
+    const base = baseFeatures();
+    return state.filter === "active" ? base.filter(f => f.enabled) : base;
+  }
+
+  function positionFilterGlider() {
+    if (!filterGlider) return;
+    const chip = filtersEl.querySelector(`.chip[data-filter="${state.filter}"]`);
+    if (!chip) return;
+    filterGlider.style.left = chip.offsetLeft + "px";
+    filterGlider.style.width = chip.offsetWidth + "px";
   }
 
   // ------- 头部 / 统计 -------
@@ -1469,18 +1590,34 @@
     });
 
     const searching = !!state.search.trim();
+    const base = baseFeatures();
+    const baseActive = activeCount(base);
     const list = visibleFeatures();
     const enabled = activeCount(list);
+    const ratio = base.length ? baseActive / base.length : 0;
+
+    if (actArc) {
+      const circumference = 50.265;
+      actArc.style.strokeDashoffset = String(circumference * (1 - ratio));
+    }
+    filterAllCount.textContent = String(base.length);
+    filterActiveCount.textContent = String(baseActive);
+    filtersEl.querySelectorAll(".chip").forEach(el => {
+      const active = el.dataset.filter === state.filter;
+      el.classList.toggle("active", active);
+      el.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+    requestAnimationFrame(positionFilterGlider);
 
     if (searching) {
       eyebrowEl.innerHTML = `SEARCH <span class="slash">/</span> RESULTS`;
       titleEl.textContent = "搜索结果";
-      subEl.textContent = `${list.length} 个结果 · “${state.search.trim()}”`;
+      subEl.textContent = `${base.length} 个结果 · ${baseActive} 个已启用`;
     } else {
       const cat = CATEGORIES[state.catIndex];
       eyebrowEl.innerHTML = `WORKSPACE <span class="slash">/</span> ${String(state.catIndex + 1).padStart(2, "0")}`;
       titleEl.textContent = cat.name;
-      subEl.textContent = `${cat.features.length} 个模块 · ${enabled} 个已启用`;
+      subEl.textContent = `${base.length} 个模块 · ${baseActive} 个已启用`;
     }
 
     listMetaEl.textContent = `${list.length} MODULES · ${enabled} ACTIVE`;
@@ -1596,11 +1733,14 @@
 
     if (!list.length) {
       const q = state.search.trim();
+      const onlyActive = state.filter === "active";
       listEl.innerHTML = `
         <div class="empty">
-          <div class="empty-orb">⌕</div>
-          <b>没有找到匹配的模块</b>
-          <span>${q ? `换个关键词试试，或清除 “${esc(q)}”` : "当前分类还没有模块"}</span>
+          <div class="empty-orb">${onlyActive ? "◌" : "⌕"}</div>
+          <b>${onlyActive ? "暂无启用的模块" : "没有找到匹配的模块"}</b>
+          <span>${onlyActive
+            ? "先启用一个模块，或切换回「全部」"
+            : (q ? `换个关键词试试，或清除 “${esc(q)}”` : "当前分类还没有模块")}</span>
         </div>`;
     } else {
       listEl.innerHTML = list.map(renderFeature).join("");
@@ -1610,6 +1750,7 @@
     else listEl.scrollTop = 0;
 
     requestAnimationFrame(positionGlider);
+    requestAnimationFrame(positionFilterGlider);
   }
 
   // ------- 交互：导航 -------
@@ -1630,6 +1771,14 @@
     if (!item) return;
     e.preventDefault();
     item.click();
+  });
+
+  // ------- 交互：全部 / 已启用筛选 -------
+  filtersEl.addEventListener("click", (e) => {
+    const chip = e.target.closest(".chip");
+    if (!chip) return;
+    state.filter = chip.dataset.filter;
+    renderList();
   });
 
   // ------- 交互：列表 -------
@@ -1830,7 +1979,10 @@
     cursorGlow.style.top = e.clientY + "px";
   });
 
-  window.addEventListener("resize", () => requestAnimationFrame(positionGlider));
+  window.addEventListener("resize", () => {
+    requestAnimationFrame(positionGlider);
+    requestAnimationFrame(positionFilterGlider);
+  });
 
   // ------- 通知 -------
   function showToast(title, msg, color = "#8b7bff", glyph = "✦", duration = 5200) {

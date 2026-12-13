@@ -66,7 +66,9 @@ void updateLayered() {
 		std::lock_guard<std::recursive_mutex> lock(c.mtx);
 		hasToasts = !c.toasts.empty() || !c.queue.empty();
 	}
-	bool hasPendingAnim = (c.guiAnim > 0.001f && c.guiAnim < 0.999f) || (c.catSwitchT < 0.999f && c.catSwitchT > 0.001f);
+	bool hasPendingAnim = (c.guiAnim > 0.001f && c.guiAnim < 0.999f)
+		|| (c.catSwitchT < 0.999f && c.catSwitchT > 0.001f)
+		|| (c.filterAnim < 0.999f && c.filterAnim > 0.001f);
 	bool guiDrawRequested = c.guiVisible || hasPendingAnim;
 	// 有可见内容时，启用的 HLSL pass（可能基于时间做动画）驱动逐帧重绘
 	bool dirty = guiDrawRequested || hasToasts || c.editReq.pending || mouseMoved

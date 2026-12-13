@@ -5,9 +5,9 @@
 //  版本
 // ============================================================================
 #define CGUI_VERSION_MAJOR 3
-#define CGUI_VERSION_MINOR 0
+#define CGUI_VERSION_MINOR 1
 #define CGUI_VERSION_PATCH 0
-#define CGUI_VERSION_STRING "3.0.0"
+#define CGUI_VERSION_STRING "3.1.0"
 
 // ============================================================================
 //  CClickGUI 3.0 「NOVA」— 现代化 C++20 ClickGUI 框架（Win32，GPU 渲染）
