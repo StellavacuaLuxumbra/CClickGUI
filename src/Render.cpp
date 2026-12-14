@@ -227,10 +227,11 @@ GuiLayout computeLayout() {
 		std::max(P(s, 100), sideW - P(s, 40)), P(s, 44));
 
 	L.closeBtn.set(L.main.r - pad - P(s, 34) + 1, y + P(s, 24), P(s, 34), P(s, 34));
+	L.modeBtn.set(L.closeBtn.l - P(s, 8) - P(s, 34) + 1, y + P(s, 24), P(s, 34), P(s, 34));
 	int searchW = P(s, 216);
-	searchW = std::min(searchW, std::max(P(s, 140), L.main.width() * 42 / 100));
+	searchW = std::min(searchW, std::max(P(s, 130), L.main.width() * 38 / 100));
 	int searchH = P(s, 36);
-	L.searchBox.set(L.closeBtn.l - P(s, 10) - searchW + 1, y + P(s, 24), searchW, searchH);
+	L.searchBox.set(L.modeBtn.l - P(s, 10) - searchW + 1, y + P(s, 24), searchW, searchH);
 	L.header.set(L.main.l, y, L.main.width(), P(s, 112));
 
 	L.navX = x + P(s, 20);
@@ -639,6 +640,580 @@ int renderFeatureRow(Feature* f, int x, int y, int w, int indent,
 	return totalH;
 }
 
+// ============================================================================
+// 彗星式竖条多列模式（Columns）
+//   • 顶栏：品牌 / 搜索 / 全部·已启用筛选 / 切换面板 / 关闭
+//   • 每个分类一条独立竖栏，列内模块紧凑排列，设置原地展开
+//   • 每条竖栏拥有自己的 GPU 背景，列间透明可见桌面
+// ============================================================================
+static int colSettingHeight(const Setting& st, float s) {
+	return isSliderSetting(st) ? P(s, 40) : P(s, 32);
+}
+
+int measureColumnFeature(Feature* f, int w, float s, const std::string& searchFilter) {
+	if (!f) return 0;
+	if (!searchFilter.empty() && !featureMatchesSearch(f, searchFilter)) return 0;
+	if (w < P(s, 80)) return 0;
+	int total = P(s, 48);   // 行 44 + 间距 4
+	float exp = easeOutCubic(f->expandAnim);
+	if (exp <= 0.001f) return total;
+
+	auto pages = f->getPages();
+	int pagesH = pages.empty() ? 0 : P(s, 34);
+	bool shortcut = false;
+	int settingsH = 0;
+	for (const auto& st : f->settings) {
+		if (isHiddenSetting(st)) continue;
+		if (!st.page.empty() && st.page != f->currentPage) continue;
+		if (isHotkeySetting(st.name)) shortcut = true;
+		else settingsH += colSettingHeight(st, s);
+	}
+	if (shortcut) settingsH += P(s, 32);
+	int wellH = (pagesH > 0 || settingsH > 0) ? pagesH + settingsH + P(s, 10) : 0;
+	int childrenH = 0;
+	for (auto* child : f->children) childrenH += measureColumnFeature(child, w, s, "");
+	int contentH = wellH + (wellH > 0 ? P(s, 4) : 0) + childrenH;
+	return total + (int)((float)contentH * exp + 0.5f);
+}
+
+int measureColumnContent(const std::string& category, int w, float s, const std::string& searchFilter) {
+	GuiContext& c = ctx();
+	int total = 0;
+	for (auto* f : Registry::instance().allFeatures()) {
+		if (!f || !f->visibleInClickGui || f->category != category) continue;
+		if (!searchFilter.empty() && !featureMatchesSearch(f, searchFilter)) continue;
+		if (c.moduleFilter == 1 && !f->enabled.load()) continue;
+		total += measureColumnFeature(f, w, s, searchFilter);
+	}
+	return total;
+}
+
+int renderColumnFeature(Feature* f, int x, int y, int w, int indent, const ThemeColor& tc,
+	const std::string& searchFilter, float s) {
+	if (!f) return 0;
+	if (!searchFilter.empty() && !featureMatchesSearch(f, searchFilter)) return 0;
+	GuiContext& c = ctx();
+	int rowH = P(s, 44);
+	int stride = P(s, 48);
+	if (w - indent < P(s, 80)) return 0;
+	c_rect row(x + indent, y, w - indent, rowH);
+	bool hover = row.contains(c.mouseX, c.mouseY) && c.clipRect.contains(c.mouseX, c.mouseY);
+	bool enabled = f->enabled.load();
+	unsigned int accent = accentForName(f->name);
+	unsigned int accent2 = rgbaLerp(tc.accent, CG_RGB(80, 170, 255), 0.42f);
+	float ease = c.guiAnim > 0.001f ? easeOutCubic(c.guiAnim) : 1.0f;
+	if (hover) c.hoveredDesc = f->desc;
+
+	// 紧凑行底
+	unsigned int topCol = enabled ? rgbaLerp(CG_ARGB(150, 36, 38, 54), accent, 0.13f)
+		: CG_ARGB(70, 255, 255, 255);
+	unsigned int botCol = enabled ? rgbaLerp(CG_ARGB(150, 22, 24, 36), accent, 0.05f)
+		: CG_ARGB(42, 255, 255, 255);
+	if (hover) {
+		topCol = rgbaLerp(topCol, CG_ARGB(200, 90, 94, 122), 0.24f);
+		botCol = rgbaLerp(botCol, CG_ARGB(190, 58, 62, 84), 0.16f);
+	}
+	drawRoundRectGradient(row, P(s, 10), fade(topCol, ease), fade(botCol, ease), true);
+	if (enabled) {
+		drawRoundRect(c_rect(row.l, row.t + P(s, 10), P(s, 2), row.height() - P(s, 20)),
+			P(s, 1), fade(accent, ease * 0.95f));
+	}
+	strokeRoundRect(row, P(s, 10), 1.0f,
+		fade(enabled ? rgbaScaleAlpha(accent, 0.24f) : CG_ARGB(18, 255, 255, 255), ease));
+
+	// 图标块
+	int tile = P(s, 28);
+	c_rect tr(row.l + P(s, 9), row.t + (rowH - tile) / 2, tile, tile);
+	drawRoundRectGradient(tr, P(s, 8),
+		fade(rgbaScaleAlpha(accent, enabled ? 0.32f : 0.17f), ease),
+		fade(rgbaScaleAlpha(accent, 0.08f), ease), true);
+	strokeRoundRect(tr, P(s, 8), 1.0f, fade(rgbaScaleAlpha(accent, enabled ? 0.32f : 0.20f), ease));
+	std::string glyph = glyphOf(f->name);
+	drawText(tr, glyph, fade(accent, ease), ALIGN_HCENTER | ALIGN_VCENTER,
+		glyph.size() > 2 ? std::max(5, P(s, 6.5f)) : std::max(7, P(s, 9.5f)), 700);
+
+	// 右侧控件
+	bool hasSettings = !f->getPages().empty() || !f->children.empty();
+	if (!hasSettings) {
+		for (const auto& st : f->settings) {
+			if (isHiddenSetting(st)) continue;
+			if (!st.page.empty() && st.page != f->currentPage) continue;
+			hasSettings = true; break;
+		}
+	}
+	int right = row.r - P(s, 8);
+	c_rect chev;
+	if (hasSettings) {
+		chev.set(right - P(s, 20) + 1, row.t + (rowH - P(s, 20)) / 2, P(s, 20), P(s, 20));
+		right = chev.l - P(s, 4);
+	}
+	c_rect sw(right - P(s, 32) + 1, row.t + (rowH - P(s, 17)) / 2, P(s, 32), P(s, 17));
+	if (enabled) {
+		drawRoundRect(inflateRect(sw, P(s, 2)), (sw.height() + P(s, 4)) / 2,
+			fade(rgbaScaleAlpha(accent, 0.12f), ease));
+	}
+	drawSwitch(sw, f->toggleAnim, accent, ease);
+	if (hasSettings) drawChevron((chev.l + chev.r) / 2, (chev.t + chev.b) / 2,
+		P(s, 3), f->expandAnim > 0.5f, kFaint, ease);
+
+	// 名称
+	int textX = tr.r + P(s, 8);
+	int textW = std::max(P(s, 18), sw.l - textX - P(s, 4));
+	unsigned int nameCol = enabled ? kText : rgbaLerp(kText, kSub, 0.35f);
+	drawText(c_rect(textX, row.t, textW, rowH), f->name, fade(nameCol, ease),
+		ALIGN_LEFT | ALIGN_VCENTER, std::max(7, P(s, 11)), 600);
+
+	addHit(GuiContext::Hit::ToggleFeat, row, f);
+	if (hasSettings) addHit(GuiContext::Hit::ExpandFeat, chev, f);
+
+	int used = stride;
+	float exp = easeOutCubic(f->expandAnim);
+	if (exp <= 0.001f) return used;
+
+	auto pages = f->getPages();
+	int pagesH = pages.empty() ? 0 : P(s, 34);
+	bool shortcut = false;
+	int settingsH = 0;
+	for (const auto& st : f->settings) {
+		if (isHiddenSetting(st)) continue;
+		if (!st.page.empty() && st.page != f->currentPage) continue;
+		if (isHotkeySetting(st.name)) shortcut = true;
+		else settingsH += colSettingHeight(st, s);
+	}
+	if (shortcut) settingsH += P(s, 32);
+	int wellH = (pagesH > 0 || settingsH > 0) ? pagesH + settingsH + P(s, 10) : 0;
+	int childrenH = 0;
+	for (auto* child : f->children) childrenH += measureColumnFeature(child, w, s, "");
+	int contentH = wellH + (wellH > 0 ? P(s, 4) : 0) + childrenH;
+	int clippedSubH = (int)((float)contentH * exp + 0.5f);
+	if (clippedSubH <= 0) return used;
+
+	int subTop = y + stride;
+	c_rect savedClip = c.clipRect;
+	c_rect subClip = intersectRect(savedClip, c_rect(row.l, subTop, row.width(), clippedSubH));
+	if (subClip.width() > 0 && subClip.height() > 0) c.clipRect = subClip;
+
+	int yCursor = subTop;
+	if (wellH > 0) {
+		int wellX = row.l + P(s, 6);
+		int wellW = row.width() - P(s, 12);
+		c_rect well(wellX, yCursor, wellW, wellH);
+		drawRoundRect(well, P(s, 10), fade(CG_ARGB(118, 5, 6, 11), exp));
+		strokeRoundRect(well, P(s, 10), 1.0f, fade(CG_ARGB(22, 255, 255, 255), exp));
+
+		int wx = well.l + P(s, 6);
+		int ww = well.width() - P(s, 12);
+		int wc = well.t + P(s, 5);
+		if (!pages.empty()) {
+			renderPageTabs(f, wx, wc, ww, tc, s);
+			wc += P(s, 34);
+		}
+
+		bool shortcutRendered = false;
+		for (auto& st : f->settings) {
+			if (isHiddenSetting(st)) continue;
+			if (!st.page.empty() && st.page != f->currentPage) continue;
+
+			if (isHotkeySetting(st.name)) {
+				if (shortcutRendered) continue;
+				shortcutRendered = true;
+				c_rect sr(wx, wc, ww, P(s, 32));
+				if (sr.contains(c.mouseX, c.mouseY))
+					drawRoundRect(sr, P(s, 7), fade(CG_ARGB(12, 255, 255, 255), exp));
+				Setting* txtSet = f->findSetting("ShortcutText");
+				std::string shortcutText = txtSet ? txtSet->asString() : "无";
+				drawText(c_rect(sr.l + P(s, 7), sr.t, sr.width() / 2, sr.height()), "快捷键",
+					fade(tc.sub, exp), ALIGN_LEFT | ALIGN_VCENTER, std::max(7, P(s, 9)));
+				int kw = std::max(P(s, 40), (int)shortcutText.size() * P(s, 5) + P(s, 14));
+				kw = std::min(kw, sr.width() - P(s, 54));
+				c_rect key(sr.r - P(s, 7) - kw + 1, sr.t + (sr.height() - P(s, 20)) / 2, kw, P(s, 20));
+				drawKeycap(key, prettyShortcut(shortcutText), s, exp);
+				addHit(GuiContext::Hit::CaptureShortcut, sr, f, nullptr, 1);
+				addHit(GuiContext::Hit::CaptureShortcut, sr, f, nullptr, -1);
+				wc += P(s, 32);
+				continue;
+			}
+
+			bool color = isColorSetting(st);
+			int rh = colSettingHeight(st, s);
+			c_rect sr(wx, wc, ww, rh);
+			if (sr.contains(c.mouseX, c.mouseY))
+				drawRoundRect(sr, P(s, 7), fade(CG_ARGB(12, 255, 255, 255), exp));
+			int labelFont = std::max(7, P(s, 9));
+
+			if (color) {
+				drawText(c_rect(sr.l + P(s, 7), sr.t, sr.width() / 2, sr.height()), st.name,
+					fade(tc.sub, exp), ALIGN_LEFT | ALIGN_VCENTER, labelFont);
+				int rgb = st.asInt();
+				unsigned int col = CG_ARGB(255, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
+				int sw2 = P(s, 18);
+				c_rect swatch(sr.r - P(s, 7) - sw2, sr.t + (sr.height() - sw2) / 2, sw2, sw2);
+				drawRoundRect(swatch, P(s, 4), fade(col, exp));
+				strokeRoundRect(swatch, P(s, 4), 1.0f, CG_ARGB(70, 255, 255, 255));
+				addHit(GuiContext::Hit::PickColor, swatch, f, &st);
+				addHit(GuiContext::Hit::PickColor, sr, f, &st);
+			} else if (st.type == SettingType::Select) {
+				drawText(c_rect(sr.l + P(s, 7), sr.t, sr.width() / 2, sr.height()), st.name,
+					fade(tc.sub, exp), ALIGN_LEFT | ALIGN_VCENTER, labelFont);
+				int selW = P(s, 82), selH = P(s, 22);
+				c_rect box(sr.r - P(s, 7) - selW + 1, sr.t + (sr.height() - selH) / 2, selW, selH);
+				bool open = c.selectDropdown.active && c.selectDropdown.set == &st;
+				bool bHover = box.contains(c.mouseX, c.mouseY);
+				drawRoundRectGradient(box, P(s, 6),
+					fade(open ? rgbaScaleAlpha(tc.accent, 0.40f) : (bHover ? CG_ARGB(26, 255, 255, 255) : CG_ARGB(15, 255, 255, 255)), exp),
+					fade(CG_ARGB(8, 255, 255, 255), exp), true);
+				strokeRoundRect(box, P(s, 6), 1.0f,
+					fade(open ? rgbaScaleAlpha(tc.accent, 0.55f) : CG_ARGB(28, 255, 255, 255), exp));
+				drawText(c_rect(box.l + P(s, 7), box.t, box.width() - P(s, 20), box.height()),
+					st.text(), fade(kText, exp), ALIGN_LEFT | ALIGN_VCENTER, std::max(6, P(s, 8)));
+				drawChevron(box.r - P(s, 10), (box.t + box.b) / 2, P(s, 2), false, kSub, exp);
+				addHit(GuiContext::Hit::SelectDropdown, box, f, &st);
+				addHit(GuiContext::Hit::SelectDropdown, sr, f, &st);
+				if (open) c.selectDropdown.triggerRect = box;
+			} else if (isSliderSetting(st)) {
+				drawText(c_rect(sr.l + P(s, 7), sr.t + P(s, 2), sr.width() / 2, P(s, 16)), st.name,
+					fade(tc.sub, exp), ALIGN_LEFT | ALIGN_VCENTER, labelFont);
+				drawText(c_rect(sr.l + sr.width() / 2 - P(s, 7), sr.t + P(s, 2), sr.width() / 2, P(s, 16)),
+					st.text(), fade(tc.accent, exp), ALIGN_RIGHT | ALIGN_VCENTER, std::max(7, P(s, 8.5f)), 650);
+				float frac = (st.maxVal > st.minVal)
+					? (st.asFloat() - st.minVal) / (st.maxVal - st.minVal) : 0.0f;
+				frac = std::clamp(frac, 0.0f, 1.0f);
+				int trackH = P(s, 4);
+				c_rect track(sr.l + P(s, 9), sr.b - P(s, 9), sr.width() - P(s, 18), trackH);
+				drawRoundRect(track, trackH / 2, CG_ARGB(150, 255, 255, 255));
+				int fillW = (int)((float)track.width() * easeOutCubic(frac) + 0.5f);
+				if (fillW > trackH) {
+					drawRoundRectGradient(c_rect(track.l, track.t, fillW, trackH), trackH / 2,
+						fade(rgbaLerp(tc.accent, CG_RGB(255, 255, 255), 0.18f), exp),
+						fade(accent2, exp), false);
+				}
+				int knobR = P(s, 4);
+				int knobX = track.l + (int)((float)(track.width() - 1) * easeOutCubic(frac) + 0.5f);
+				c_rect knob(knobX - knobR, track.t + trackH / 2 - knobR, knobR * 2, knobR * 2);
+				drawRoundRect(knob, knobR, fade(CG_RGB(255, 255, 255), exp));
+				strokeRoundRect(knob, knobR, 1.0f, fade(rgbaScaleAlpha(tc.accent, 0.6f), exp));
+				addHit(GuiContext::Hit::DragSlider, sr, f, &st);
+				if (!c.hits.empty() && c.hits.back().type == GuiContext::Hit::DragSlider &&
+					c.hits.back().set == &st) c.hits.back().track = track;
+			} else if (st.type == SettingType::Bool) {
+				drawText(c_rect(sr.l + P(s, 7), sr.t, sr.width() / 2, sr.height()), st.name,
+					fade(tc.sub, exp), ALIGN_LEFT | ALIGN_VCENTER, labelFont);
+				int mw = P(s, 28), mh = P(s, 15);
+				c_rect mini(sr.r - P(s, 7) - mw + 1, sr.t + (sr.height() - mh) / 2, mw, mh);
+				drawRoundRect(mini, mh / 2, fade(CG_ARGB(150, 255, 255, 255), exp));
+				if (st.asBool()) {
+					drawRoundRectGradient(mini, mh / 2,
+						fade(rgbaLerp(tc.accent, CG_RGB(255, 255, 255), 0.12f), exp),
+						fade(accent2, exp), true);
+				}
+				int kr = mh / 2 - 2;
+				int kx = st.asBool() ? mini.r - kr - 3 : mini.l + kr + 3;
+				drawRoundRect(c_rect(kx - kr, mini.t + mh / 2 - kr, kr * 2, kr * 2), kr,
+					fade(CG_RGB(246, 247, 251), exp));
+				addHit(GuiContext::Hit::ToggleSetting, sr, f, &st);
+			} else {
+				drawText(c_rect(sr.l + P(s, 7), sr.t, sr.width() / 2, sr.height()), st.name,
+					fade(tc.sub, exp), ALIGN_LEFT | ALIGN_VCENTER, labelFont);
+				int chipW = P(s, 66);
+				c_rect val(sr.r - P(s, 7) - chipW + 1, sr.t + (sr.height() - P(s, 22)) / 2, chipW, P(s, 22));
+				drawRoundRect(val, P(s, 6), fade(CG_ARGB(150, 255, 255, 255), exp));
+				drawText(c_rect(val.l + P(s, 5), val.t, val.width() - P(s, 10), val.height()),
+					st.text(), fade(kText, exp), ALIGN_RIGHT | ALIGN_VCENTER, std::max(6, P(s, 8)));
+				addHit(GuiContext::Hit::StepSetting, sr, f, &st);
+			}
+			wc += rh;
+		}
+		yCursor = well.t + wellH + P(s, 4);
+	}
+	for (auto* child : f->children) {
+		int h = renderColumnFeature(child, x, yCursor, w, indent + P(s, 10), tc, searchFilter, s);
+		yCursor += h;
+	}
+	c.clipRect = savedClip;
+	return P(s, 48) + clippedSubH;
+}
+
+// 竖条模式顶栏绘制（品牌 / 搜索 / 筛选 / 切换 / 关闭）
+static void renderColumnsTopBar(const ColumnsLayout& L, const ThemeColor& tc, float ease, float s,
+	bool bgActive, float glass, int baseCount, int baseActive) {
+	GuiContext& c = ctx();
+	unsigned int accent = tc.accent;
+	unsigned int accent2 = rgbaLerp(accent, CG_RGB(80, 170, 255), 0.42f);
+	c_rect bar = L.topBar;
+	int barRad = bar.height() / 2;
+	drawSoftShadow(bar, barRad, P(s, 14), fade(CG_ARGB(140, 0, 0, 0), ease));
+	if (bgActive) {
+		int topA = (int)(40.0f + 160.0f * glass + 0.5f);
+		int botA = (int)(20.0f + 140.0f * glass + 0.5f);
+		drawRoundRectGradient(bar, barRad, fade(CG_ARGB(topA, 6, 7, 12), ease),
+			fade(CG_ARGB(botA, 5, 6, 10), ease), true);
+	} else {
+		drawRoundRectGradient(bar, barRad, fade(CG_ARGB(250, 28, 30, 44), ease),
+			fade(CG_ARGB(246, 15, 16, 24), ease), true);
+	}
+	strokeRoundRect(bar, barRad, 1.0f, fade(rgbaLerp(CG_ARGB(70, 255, 255, 255), accent, 0.25f), ease));
+	fillRect(c_rect(bar.l + barRad, bar.t + 1, std::max(0, bar.width() - barRad * 2), 1),
+		fade(CG_ARGB(30, 255, 255, 255), ease));
+
+	// 品牌
+	c_rect brand = L.brand;
+	int logo = P(s, 28);
+	c_rect logoRc(brand.l, brand.t + (brand.height() - logo) / 2, logo, logo);
+	drawRoundRectGradient(logoRc, P(s, 9),
+		fade(rgbaLerp(accent, CG_RGB(255, 255, 255), 0.16f), ease), fade(accent2, ease), true);
+	strokeRoundRect(logoRc, P(s, 9), 1.0f, fade(CG_ARGB(70, 255, 255, 255), ease));
+	drawText(logoRc, "C", fade(CG_RGB(255, 255, 255), ease), ALIGN_HCENTER | ALIGN_VCENTER,
+		P(s, 13), 700);
+	drawText(c_rect(logoRc.r + P(s, 8), brand.t, brand.width() - logo - P(s, 8), brand.height()),
+		"CClickGUI", fade(kText, ease), ALIGN_LEFT | ALIGN_VCENTER, std::max(8, P(s, 12)), 700);
+
+	// 搜索胶囊
+	c_rect sb = L.searchBox;
+	c.searchBoxRect = sb;
+	bool focus = c.searchActive;
+	bool hover = sb.contains(c.mouseX, c.mouseY) || focus;
+	drawRoundRectGradient(sb, P(s, 10),
+		fade(hover ? CG_ARGB(236, 24, 27, 40) : CG_ARGB(220, 15, 17, 27), ease),
+		fade(CG_ARGB(224, 9, 10, 17), ease), true);
+	strokeRoundRect(sb, P(s, 10), 1.0f,
+		fade(focus ? rgbaScaleAlpha(accent, 0.68f) : CG_ARGB(32, 255, 255, 255), ease));
+	if (focus) strokeRoundRect(inflateRect(sb, 2), P(s, 12), 1.0f, fade(rgbaScaleAlpha(accent, 0.20f), ease));
+	drawSearchGlyph(sb.l + P(s, 13), sb.t + sb.height() / 2, P(s, 4), kSub, ease * 0.9f);
+	std::string query = searchText;
+	bool hasClear = !query.empty();
+	int clearW = hasClear ? P(s, 20) : 0;
+	drawText(c_rect(sb.l + P(s, 23), sb.t, sb.width() - P(s, 23) - P(s, 8) - clearW, sb.height()),
+		query.empty() ? "搜索模块..." : query, fade(query.empty() ? kFaint : kText, ease),
+		ALIGN_LEFT | ALIGN_VCENTER, std::max(7, P(s, 9.5f)));
+	if (focus && c.cursorVisible) {
+		int tw = 0;
+		for (unsigned char ch : query) tw += (ch < 0x80) ? P(s, 5) : P(s, 9);
+		int caretX = std::min(sb.l + P(s, 24) + tw, sb.r - P(s, 12) - clearW);
+		drawRect(c_rect(caretX, sb.t + P(s, 8), std::max(1, P(s, 1.5f)), sb.height() - P(s, 16)),
+			fade(kText, ease), 1);
+	}
+	addHit(GuiContext::Hit::SearchBoxClick, sb);
+	if (hasClear) {
+		int cs = P(s, 15);
+		c_rect clear(sb.r - P(s, 9) - cs, sb.t + (sb.height() - cs) / 2, cs, cs);
+		drawRoundRect(clear, cs / 2, fade(CG_ARGB(20, 255, 255, 255), ease));
+		drawLine((float)(clear.l + P(s, 4)), (float)(clear.t + P(s, 4)),
+			(float)(clear.r - P(s, 4)), (float)(clear.b - P(s, 4)), fade(kSub, ease), 1.2f);
+		drawLine((float)(clear.r - P(s, 4)), (float)(clear.t + P(s, 4)),
+			(float)(clear.l + P(s, 4)), (float)(clear.b - P(s, 4)), fade(kSub, ease), 1.2f);
+		addHit(GuiContext::Hit::ClearSearch, clear);
+	}
+
+	// 全部 / 已启用筛选
+	c_rect fb = L.filterBar;
+	drawRoundRect(fb, P(s, 8), CG_ARGB(54, 0, 0, 0));
+	strokeRoundRect(fb, P(s, 8), 1.0f, CG_ARGB(16, 255, 255, 255));
+	float ft = easeInOutCubic(c.filterAnim);
+	float fpos = (float)c.prevFilter + (float)(c.moduleFilter - c.prevFilter) * ft;
+	int glideL = L.filterAll.l + (int)((float)(L.filterActive.l - L.filterAll.l) * fpos + 0.5f);
+	c_rect glide(glideL, L.filterAll.t, L.filterAll.width(), L.filterAll.height());
+	drawRoundRectGradient(glide, P(s, 6),
+		fade(rgbaScaleAlpha(accent, 0.32f), ease), fade(rgbaScaleAlpha(accent2, 0.26f), ease), true);
+	strokeRoundRect(glide, P(s, 6), 1.0f, fade(rgbaScaleAlpha(accent, 0.28f), ease));
+	c_rect chipsRc[2] = { L.filterAll, L.filterActive };
+	for (int i = 0; i < 2; ++i) {
+		bool selected = (i == c.moduleFilter);
+		bool chHover = chipsRc[i].contains(c.mouseX, c.mouseY);
+		if (!selected && chHover) drawRoundRect(chipsRc[i], P(s, 6), CG_ARGB(14, 255, 255, 255));
+		std::string label = (i == 0 ? "全部 " : "已启用 ") + std::to_string(i == 0 ? baseCount : baseActive);
+		drawText(chipsRc[i], label, fade(selected ? CG_RGB(255, 255, 255) : kSub, ease),
+			ALIGN_HCENTER | ALIGN_VCENTER, std::max(6, P(s, 7.5f)), selected ? 600 : 500);
+		addHit(GuiContext::Hit::FilterModules, chipsRc[i], nullptr, nullptr, i);
+	}
+
+	// 切换回面板按钮
+	{
+		c_rect mb = L.modeBtn;
+		bool mHover = mb.contains(c.mouseX, c.mouseY);
+		drawRoundRectGradient(mb, P(s, 10),
+			fade(mHover ? CG_ARGB(36, 255, 255, 255) : CG_ARGB(20, 255, 255, 255), ease),
+			fade(CG_ARGB(10, 255, 255, 255), ease), true);
+		strokeRoundRect(mb, P(s, 10), 1.0f,
+			fade(mHover ? rgbaScaleAlpha(accent, 0.55f) : CG_ARGB(30, 255, 255, 255), ease));
+		unsigned int ic = fade(mHover ? CG_RGB(255, 255, 255) : kSub, ease);
+		int iw = P(s, 13), ih = P(s, 11);
+		c_rect panelIcon(mb.l + (mb.width() - iw) / 2, mb.t + (mb.height() - ih) / 2, iw, ih);
+		strokeRoundRect(panelIcon, P(s, 3), 1.0f, ic);
+		fillRect(c_rect(panelIcon.l + P(s, 3), panelIcon.t + 1, 1, panelIcon.height() - 2), ic);
+		addHit(GuiContext::Hit::ToggleGuiMode, mb);
+	}
+
+	// 关闭按钮
+	{
+		c_rect close = L.closeBtn;
+		bool closeHover = close.contains(c.mouseX, c.mouseY);
+		drawRoundRectGradient(close, P(s, 10),
+			fade(closeHover ? CG_ARGB(230, 235, 80, 105) : CG_ARGB(30, 255, 255, 255), ease),
+			fade(closeHover ? CG_ARGB(222, 170, 40, 66) : CG_ARGB(16, 255, 255, 255), ease), true);
+		strokeRoundRect(close, P(s, 10), 1.0f,
+			fade(closeHover ? CG_ARGB(70, 255, 255, 255) : CG_ARGB(38, 255, 255, 255), ease));
+		unsigned int xCol = fade(closeHover ? CG_RGB(255, 255, 255) : kSub, ease);
+		drawLine((float)(close.l + P(s, 11)), (float)(close.t + P(s, 11)),
+			(float)(close.r - P(s, 11)), (float)(close.b - P(s, 11)), xCol, 1.5f);
+		drawLine((float)(close.r - P(s, 11)), (float)(close.t + P(s, 11)),
+			(float)(close.l + P(s, 11)), (float)(close.b - P(s, 11)), xCol, 1.5f);
+		addHit(GuiContext::Hit::CloseGui, close);
+	}
+}
+
+void renderClickGuiColumns() {
+	GuiContext& c = ctx();
+	ColumnsLayout L = computeColumnsLayout();
+	float ease = L.openEase;
+	if (!L.valid || ease <= 0.001f) return;
+	float s = L.s;
+	c_rect savedClip = c.clipRect;
+	c.clipRect.set(0, 0, c.w - 1, c.h - 1);
+
+	ThemeColor tc = getTheme(Theme::Purple, 255);
+	tc.text = fade(tc.text, ease);
+	tc.sub = fade(tc.sub, ease);
+	unsigned int accent = tc.accent;
+	unsigned int accent2 = rgbaLerp(accent, CG_RGB(80, 170, 255), 0.42f);
+	bool bgActive = backgroundShaderActive();
+	float glass = std::clamp(c.appearance.glassOpacity, 0.0f, 1.0f);
+	std::string query = searchText;
+
+	// 全量统计（忽略筛选，用于顶栏计数）
+	int baseCount = 0, baseActive = 0;
+	for (auto* f : Registry::instance().allFeatures()) {
+		if (!f || !f->visibleInClickGui) continue;
+		if (!query.empty() && !featureMatchesSearch(f, query)) continue;
+		++baseCount;
+		if (f->enabled.load()) ++baseActive;
+	}
+
+	renderColumnsTopBar(L, tc, ease, s, bgActive, glass, baseCount, baseActive);
+	unionRect(c.contentRect, inflateRect(L.topBar, P(s, 14)));
+
+	if (L.columns.empty()) {
+		bool onlyActive = (c.moduleFilter == 1);
+		std::string title = onlyActive
+			? (baseActive == 0 ? "暂无启用的模块" : "没有找到匹配的已启用模块")
+			: (query.empty() ? "暂无模块" : "没有找到匹配的模块");
+		std::string sub = onlyActive ? "先启用一个模块，或切换回「全部」"
+			: (query.empty() ? "通过 Registry::add 添加功能模块" : "换个关键词试试，或按 ESC 清除搜索");
+		int cw = P(s, 330), ch = P(s, 104);
+		c_rect card((c.w - cw) / 2, L.topBar.b + 1 + P(s, 52), cw, ch);
+		drawSoftShadow(card, P(s, 18), P(s, 18), fade(CG_ARGB(130, 0, 0, 0), ease));
+		drawRoundRectGradient(card, P(s, 18), CG_ARGB(246, 27, 29, 42), CG_ARGB(242, 14, 15, 23), true);
+		strokeRoundRect(card, P(s, 18), 1.0f, rgbaScaleAlpha(accent, 0.30f));
+		int orb = P(s, 38);
+		c_rect orbRc(card.l + P(s, 20), card.t + (ch - orb) / 2, orb, orb);
+		drawRoundRect(orbRc, P(s, 12), rgbaScaleAlpha(accent, 0.13f));
+		strokeRoundRect(orbRc, P(s, 12), 1.0f, rgbaScaleAlpha(accent, 0.28f));
+		drawSearchGlyph(orbRc.l + orb / 2, orbRc.t + orb / 2, P(s, 6), accent, ease * 0.9f);
+		drawText(c_rect(orbRc.r + P(s, 14), card.t + P(s, 24), cw - orb - P(s, 52), P(s, 24)),
+			title, fade(kText, ease), ALIGN_LEFT | ALIGN_VCENTER, std::max(9, P(s, 12)), 600);
+		drawText(c_rect(orbRc.r + P(s, 14), card.t + P(s, 50), cw - orb - P(s, 52), P(s, 22)),
+			sub, fade(kSub, ease), ALIGN_LEFT | ALIGN_VCENTER, std::max(7, P(s, 9)));
+		unionRect(c.contentRect, inflateRect(card, P(s, 14)));
+		c.clipRect = savedClip;
+		return;
+	}
+
+	// 每条竖栏
+	int colRad = P(s, 18);
+	for (const auto& col : L.columns) {
+		if (col.rect.r < 0 || col.rect.l > c.w || col.rect.b < 0 || col.rect.t > c.h) continue;
+		unsigned int catCol = accentForCategory((size_t)col.catIndex);
+		drawSoftShadow(col.rect, colRad, P(s, 18), fade(CG_ARGB(150, 0, 0, 0), ease));
+		if (bgActive) {
+			int topA = (int)(40.0f + 150.0f * glass + 0.5f);
+			int botA = (int)(20.0f + 130.0f * glass + 0.5f);
+			drawRoundRectGradient(col.rect, colRad, fade(CG_ARGB(topA, 6, 7, 12), ease),
+				fade(CG_ARGB(botA, 5, 6, 10), ease), true);
+		} else {
+			drawRoundRectGradient(col.rect, colRad, fade(CG_ARGB(248, 28, 30, 44), ease),
+				fade(CG_ARGB(242, 14, 15, 23), ease), true);
+		}
+		// 分类色雾
+		drawRoundRectGradient(col.rect, colRad, fade(rgbaScaleAlpha(catCol, 0.13f), ease),
+			withAlpha(catCol, 0), true);
+		strokeRoundRect(col.rect, colRad, 1.0f, fade(rgbaLerp(CG_ARGB(70, 255, 255, 255), accent, 0.25f), ease));
+		fillRect(c_rect(col.rect.l + colRad, col.rect.t + 1,
+			std::max(0, col.rect.width() - colRad * 2), 1), fade(CG_ARGB(32, 255, 255, 255), ease));
+
+		// 表头
+		c_rect hd = col.header;
+		int dot = P(s, 7);
+		c_rect dotRc(hd.l + P(s, 14), hd.t + P(s, 16), dot, dot);
+		drawRoundRect(inflateRect(dotRc, P(s, 2)), (dot + P(s, 4)) / 2, fade(rgbaScaleAlpha(catCol, 0.20f), ease));
+		drawRoundRect(dotRc, dot / 2, fade(catCol, ease));
+		auto cats = Registry::instance().categories();
+		std::string catName = (col.catIndex >= 0 && col.catIndex < (int)cats.size()) ? cats[col.catIndex] : "";
+		int countW = P(s, 34);
+		c_rect countRc(hd.r - P(s, 12) - countW + 1, hd.t + P(s, 13), countW, P(s, 18));
+		int titleX = dotRc.r + P(s, 8);
+		int titleW = countRc.l - titleX - P(s, 6);
+		drawText(c_rect(titleX, hd.t + P(s, 6), std::max(P(s, 24), titleW), P(s, 28)), catName,
+			fade(kText, ease), ALIGN_LEFT | ALIGN_VCENTER, std::max(10, P(s, 14)), 700);
+		// 该列可见模块计数
+		int colTotal = 0, colActive = 0;
+		for (auto* f : Registry::instance().allFeatures()) {
+			if (!f || !f->visibleInClickGui || f->category != catName) continue;
+			if (!query.empty() && !featureMatchesSearch(f, query)) continue;
+			if (c.moduleFilter == 1 && !f->enabled.load()) continue;
+			++colTotal;
+			if (f->enabled.load()) ++colActive;
+		}
+		char cb[16];
+		std::snprintf(cb, sizeof(cb), "%d/%d", colActive, colTotal);
+		drawRoundRect(countRc, P(s, 6), fade(CG_ARGB(18, 255, 255, 255), ease));
+		drawText(countRc, cb, fade(colActive > 0 ? kText : kFaint, ease),
+			ALIGN_HCENTER | ALIGN_VCENTER, std::max(6, P(s, 7.5f)), 600);
+		fillRect(c_rect(hd.l + P(s, 12), hd.b, std::max(0, hd.width() - P(s, 24)), 1),
+			fade(CG_ARGB(20, 255, 255, 255), ease));
+
+		// 内容区
+		int viewH = col.viewport.height();
+		c.clipRect = intersectRect(savedClip, col.viewport);
+		int yy = col.viewport.t - col.scrollY;
+		for (auto* f : Registry::instance().allFeatures()) {
+			if (!f || !f->visibleInClickGui || f->category != catName) continue;
+			if (!query.empty() && !featureMatchesSearch(f, query)) continue;
+			if (c.moduleFilter == 1 && !f->enabled.load()) continue;
+			int fh = measureColumnFeature(f, col.viewport.width(), s, query);
+			if (yy + fh >= col.viewport.t && yy <= col.viewport.b)
+				renderColumnFeature(f, col.viewport.l, yy, col.viewport.width(), 0, tc, query, s);
+			yy += fh;
+			if (yy > col.viewport.b) break;
+		}
+		// 列内滚动渐隐
+		if (col.totalH > viewH) {
+			int fadeH = P(s, 12);
+			if (col.scrollY > 0) {
+				drawRoundRectGradient(c_rect(col.viewport.l, col.viewport.t, col.viewport.width(), fadeH), 0,
+					fade(CG_ARGB(105, 5, 6, 10), ease), CG_ARGB(0, 5, 6, 10), true);
+			}
+			if (col.scrollY + viewH < col.totalH) {
+				drawRoundRectGradient(c_rect(col.viewport.l, col.viewport.b - fadeH + 1,
+					col.viewport.width(), fadeH), 0, CG_ARGB(0, 5, 6, 10),
+					fade(CG_ARGB(105, 5, 6, 10), ease), true);
+			}
+		}
+		c.clipRect = savedClip;
+
+		// 列滚动条
+		if (col.totalH > viewH && viewH > 0) {
+			int barW = std::max(3, P(s, 4));
+			int barH = std::max(P(s, 22), viewH * viewH / col.totalH);
+			int barPos = (viewH - barH) * col.scrollY / std::max(1, col.totalH - viewH);
+			c_rect bar(col.rect.r - P(s, 7), col.viewport.t + barPos, barW, barH);
+			drawRoundRectGradient(bar, barW / 2, fade(accent, ease * 0.9f), fade(accent2, ease * 0.9f), true);
+			addHit(GuiContext::Hit::ColumnScrollBar, bar, nullptr, nullptr, col.catIndex);
+		}
+		unionRect(c.contentRect, inflateRect(col.rect, P(s, 20)));
+	}
+	c.clipRect = savedClip;
+	c.clipRect.set(0, 0, c.w - 1, c.h - 1);
+}
+
 // ----------------------------------------------------------------------------
 // Toast（右下角堆叠）
 // ----------------------------------------------------------------------------
@@ -723,6 +1298,7 @@ void renderClickGui() {
 	GuiContext& c = ctx();
 	if (c.style.guiAlpha == 0) return;
 	c.hoveredDesc.clear();
+	if (c.guiMode == GuiMode::Columns) { renderClickGuiColumns(); return; }
 
 	GuiLayout L = computeLayout();
 	float ease = L.openEase;
@@ -1012,6 +1588,25 @@ void renderClickGui() {
 			drawLine((float)(clear.r - P(s, 5)), (float)(clear.t + P(s, 5)),
 				(float)(clear.l + P(s, 5)), (float)(clear.b - P(s, 5)), fade(kSub, ease), 1.2f);
 			addHit(GuiContext::Hit::ClearSearch, clear);
+		}
+
+		// 布局切换按钮：面板 → 竖条多列
+		{
+			c_rect mb = L.modeBtn;
+			bool mHover = mb.contains(c.mouseX, c.mouseY);
+			drawRoundRectGradient(mb, P(s, 11),
+				fade(mHover ? CG_ARGB(36, 255, 255, 255) : CG_ARGB(20, 255, 255, 255), ease),
+				fade(CG_ARGB(10, 255, 255, 255), ease), true);
+			strokeRoundRect(mb, P(s, 11), 1.0f,
+				fade(mHover ? rgbaScaleAlpha(tc.accent, 0.55f) : CG_ARGB(30, 255, 255, 255), ease));
+			unsigned int ic = fade(mHover ? CG_RGB(255, 255, 255) : kSub, ease);
+			int bw = P(s, 5), bh = P(s, 14);
+			int gap = P(s, 3);
+			int icx = mb.l + (mb.width() - bw * 2 - gap) / 2;
+			int icy = mb.t + (mb.height() - bh) / 2;
+			drawRoundRect(c_rect(icx, icy, bw, bh), P(s, 2), ic);
+			drawRoundRect(c_rect(icx + bw + gap, icy, bw, bh), P(s, 2), ic);
+			addHit(GuiContext::Hit::ToggleGuiMode, mb);
 		}
 
 		// 关闭按钮
@@ -1338,5 +1933,118 @@ void computePanelLayout(c_rect& panel, float& radiusPx, float& openEase) {
 }
 
 } // namespace render
+
+// ============================================================================
+// 竖条多列布局（渲染 / 输入 / GPU 背景区域共用）
+// ============================================================================
+ColumnsLayout computeColumnsLayout() {
+	ColumnsLayout L;
+	GuiContext& c = ctx();
+	float ease = easeOutCubic(c.guiAnim);
+	if (ease <= 0.001f) return L;
+	float styleS = std::max(0.5f, c.style.guiScale) * std::max(0.5f, c.systemScale);
+	float springT = std::clamp(c.guiAnim, 0.0f, 1.0f);
+	float pop = 0.90f + 0.10f * ease + 0.02f * std::sin(springT * 3.14159265358979f);
+	float s = styleS * pop;
+	L.valid = true;
+	L.s = s;
+	L.openEase = ease;
+
+	// 顶栏
+	int barH = P(s, 46), barY = P(s, 26);
+	int barW = std::min(c.w - P(s, 80), P(s, 660));
+	if (barW < P(s, 360)) barW = std::max(P(s, 240), c.w - P(s, 40));
+	int barX = (c.w - barW) / 2;
+	L.topBar.set(barX, barY, barW, barH);
+	L.brand.set(barX + P(s, 10), barY, P(s, 118), barH);
+
+	int btn = P(s, 32), btnY = barY + (barH - btn) / 2;
+	L.closeBtn.set(barX + barW - P(s, 10) - btn + 1, btnY, btn, btn);
+	L.modeBtn.set(L.closeBtn.l - P(s, 8) - btn + 1, btnY, btn, btn);
+	int filterW = P(s, 122), filterH = P(s, 24);
+	L.filterBar.set(L.modeBtn.l - P(s, 10) - filterW + 1, barY + (barH - filterH) / 2, filterW, filterH);
+	int fpad = P(s, 3), fchip = (filterW - P(s, 6) - P(s, 3)) / 2;
+	L.filterAll.set(L.filterBar.l + fpad, L.filterBar.t + fpad, fchip, filterH - fpad * 2);
+	L.filterActive.set(L.filterAll.r + 1 + P(s, 3), L.filterAll.t, fchip, filterH - fpad * 2);
+
+	int searchX = barX + P(s, 132);
+	int searchW = L.filterBar.l - P(s, 10) - searchX;
+	searchW = std::clamp(searchW, P(s, 90), P(s, 230));
+	int searchH = P(s, 32);
+	L.searchBox.set(searchX, barY + (barH - searchH) / 2, searchW, searchH);
+
+	// 可见分类列
+	auto cats = Registry::instance().categories();
+	std::string query = searchText;
+	std::vector<int> vis;
+	for (int i = 0; i < (int)cats.size(); ++i) {
+		bool any = false;
+		for (auto* f : Registry::instance().allFeatures()) {
+			if (!f || !f->visibleInClickGui || f->category != cats[i]) continue;
+			if (!query.empty() && !render::featureMatchesSearch(f, query)) continue;
+			if (c.moduleFilter == 1 && !f->enabled.load()) continue;
+			any = true; break;
+		}
+		if (any) vis.push_back(i);
+	}
+	if (c.colScrollY.size() < cats.size()) c.colScrollY.resize(cats.size(), 0);
+	if (c.colScrollY.size() > cats.size()) c.colScrollY.resize(cats.size());
+	if (vis.empty()) return L;
+
+	int topY = L.topBar.b + 1 + P(s, 14);
+	int colW = P(s, 236), gap = P(s, 12);
+	int availW = std::max(P(s, 300), c.w - P(s, 64));
+	int n = (int)vis.size();
+	if (n * colW + (n - 1) * gap > availW)
+		colW = std::max(P(s, 150), (availW - (n - 1) * gap) / n);
+	int totalW = n * colW + (n - 1) * gap;
+	int startX = (c.w - totalW) / 2;
+	int maxColH = c.h - topY - P(s, 36);
+	maxColH = std::min(maxColH, P(s, 720));
+	if (maxColH < P(s, 200)) maxColH = P(s, 200);
+	int headerH = P(s, 48);
+
+	int x = startX;
+	for (int ci : vis) {
+		int contentH = render::measureColumnContent(cats[ci], colW, s, query);
+		int wanted = headerH + contentH + P(s, 10);
+		int h = std::min(std::max(wanted, headerH + P(s, 36)), maxColH);
+		ColumnLayout col;
+		col.catIndex = ci;
+		col.rect.set(x, topY, colW, h);
+		col.header.set(x, topY, colW, headerH);
+		int viewY = topY + headerH;
+		int viewH = std::max(P(s, 20), h - headerH - P(s, 6));
+		col.viewport.set(x + P(s, 8), viewY, colW - P(s, 16), viewH);
+		col.totalH = contentH;
+		col.maxScroll = std::max(0, contentH - viewH);
+		col.scrollY = std::clamp(c.colScrollY[ci], 0, col.maxScroll);
+		c.colScrollY[ci] = col.scrollY;
+		L.columns.push_back(col);
+		x += colW + gap;
+	}
+	return L;
+}
+
+std::vector<ShaderRegion> computeShaderRegions(float& openEase) {
+	GuiContext& c = ctx();
+	std::vector<ShaderRegion> out;
+	float ease = easeOutCubic(c.guiAnim);
+	openEase = ease;
+	if (ease <= 0.001f) return out;
+	if (c.guiMode == GuiMode::Columns) {
+		ColumnsLayout L = computeColumnsLayout();
+		if (!L.valid) return out;
+		if (L.topBar.width() > 0 && L.topBar.height() > 0)
+			out.push_back({ L.topBar, (float)L.topBar.height() * 0.5f });
+		float colRad = (float)P(L.s, 18);
+		for (const auto& col : L.columns) out.push_back({ col.rect, colRad });
+	} else {
+		GuiLayout L = computeLayout();
+		out.push_back({ L.panel, L.radius });
+	}
+	return out;
+}
+
 } // namespace detail
 } // namespace cgui

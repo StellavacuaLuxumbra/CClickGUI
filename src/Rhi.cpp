@@ -61,6 +61,7 @@ struct RhiState {
 	ID3D11PixelShader* psPremultiply = nullptr;
 	ID3D11Buffer* cb = nullptr;
 	ID3D11SamplerState* sampler = nullptr;
+	ID3D11BlendState* blendPremul = nullptr;
 	int w = 0, h = 0;
 	unsigned long long generation = 0;
 	std::vector<c_rect> clipStack;
@@ -84,6 +85,7 @@ void releaseDeviceObjects() {
 	releaseTargets();
 	safeRelease(g.cb);
 	safeRelease(g.sampler);
+	safeRelease(g.blendPremul);
 	safeRelease(g.vs);
 	safeRelease(g.psUnpremultiply);
 	safeRelease(g.psPremultiply);
@@ -157,6 +159,20 @@ bool createDevice(std::string& err) {
 	bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
 	if (FAILED(g.dev->CreateBuffer(&bd, nullptr, &g.cb))) {
 		err = "常量缓冲创建失败"; releaseDeviceObjects(); return false;
+	}
+
+	// 预乘 Alpha 合成状态（竖条模式逐栏背景叠加到 RT0）
+	D3D11_BLEND_DESC blendDesc = {};
+	blendDesc.RenderTarget[0].BlendEnable = TRUE;
+	blendDesc.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
+	blendDesc.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+	blendDesc.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+	blendDesc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
+	blendDesc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
+	blendDesc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+	blendDesc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+	if (FAILED(g.dev->CreateBlendState(&blendDesc, &g.blendPremul))) {
+		err = "混合状态创建失败"; releaseDeviceObjects(); return false;
 	}
 
 	if (!buildInternalShaders(err)) { releaseDeviceObjects(); return false; }
@@ -244,7 +260,10 @@ bool beginFrame() {
 }
 
 void beginDraw() {
-	if (g.initialized && g.d2d) g.d2d->BeginDraw();
+	if (!g.initialized || !g.d2d) return;
+	// 竖条背景合成可能留下混合状态；D2D 绘制前恢复默认
+	if (g.ctx) g.ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+	g.d2d->BeginDraw();
 }
 
 void setPanelInfo(const c_rect& panel, float radiusPx, float openEase) {
@@ -304,7 +323,7 @@ bool compilePixelShader(const std::string& source, const std::string& entry,
 }
 
 bool runFullscreenPass(ID3D11PixelShader* ps, int srcTex, int dstTex,
-	float timeSec, float dtSec, const c_rect& region) {
+	float timeSec, float dtSec, const c_rect& region, bool blend) {
 	if (!g.initialized || !ps) return false;
 	if (srcTex < 0 || srcTex > 1 || dstTex < 0 || dstTex > 1) return false;
 
@@ -330,6 +349,7 @@ bool runFullscreenPass(ID3D11PixelShader* ps, int srcTex, int dstTex,
 	g.ctx->UpdateSubresource(g.cb, 0, nullptr, &data, 0, 0);
 
 	g.ctx->OMSetRenderTargets(1, &g.rtv[dstTex], nullptr);
+	g.ctx->OMSetBlendState(blend ? g.blendPremul : nullptr, nullptr, 0xFFFFFFFF);
 	D3D11_VIEWPORT vp = { 0.0f, 0.0f, (FLOAT)g.w, (FLOAT)g.h, 0.0f, 1.0f };
 	g.ctx->RSSetViewports(1, &vp);
 	g.ctx->IASetInputLayout(nullptr);
@@ -345,6 +365,12 @@ bool runFullscreenPass(ID3D11PixelShader* ps, int srcTex, int dstTex,
 	ID3D11ShaderResourceView* nullSrv[1] = { nullptr };
 	g.ctx->PSSetShaderResources(0, 1, nullSrv);
 	return true;
+}
+
+void clearRenderTarget(int idx) {
+	if (!g.initialized || idx < 0 || idx > 1 || !g.rtv[idx]) return;
+	const float clear[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	g.ctx->ClearRenderTargetView(g.rtv[idx], clear);
 }
 
 void copyTexture(int srcTex, int dstTex) {

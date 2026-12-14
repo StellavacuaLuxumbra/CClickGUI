@@ -86,11 +86,17 @@ void updateLayered() {
 	if (dtSec > 0.25f) dtSec = 0.25f;
 	c.shaderClock += dtSec;
 
-	// 背景着色器：GUI 绘制前在 GPU 上绘制面板背景（极光等）
-	c_rect panel; float panelRad = 0.0f, openEase = 0.0f;
-	render::computePanelLayout(panel, panelRad, openEase);
-	rhi::setPanelInfo(panel, panelRad, openEase);
-	if (c.guiAnim > 0.001f) runBackgroundPass(c, panel, c.shaderClock, dtSec);
+	// 背景着色器：GUI 绘制前在 GPU 上绘制面板 / 竖条背景
+	float openEase = 0.0f;
+	std::vector<ShaderRegion> regions = computeShaderRegions(openEase);
+	if (c.guiAnim > 0.001f && !regions.empty()) {
+		if (c.guiMode == GuiMode::Columns) {
+			runBackgroundRegions(c, regions, openEase, c.shaderClock, dtSec);
+		} else {
+			rhi::setPanelInfo(regions[0].rect, regions[0].radius, openEase);
+			runBackgroundPass(c, regions[0].rect, c.shaderClock, dtSec);
+		}
+	}
 
 	rhi::beginDraw();
 	render::renderAll();

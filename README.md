@@ -1,6 +1,6 @@
 # CClickGUI
 
-> 当前版本：**3.2.0 「NOVA」** · [更新日志](CHANGELOG.md)
+> 当前版本：**3.3.0 「NOVA」** · [更新日志](CHANGELOG.md)
 
 现代化 C++20 ClickGUI 框架（Win32，GPU 渲染，无第三方依赖），提取自 **LuxumbraCilent 3.0** 的 ClickGUI 子系统并重构为独立框架。
 
@@ -9,8 +9,10 @@
 3.1 继续向现代仪表盘演进：活动环、全部 / 已启用筛选、滚动边缘渐隐、
 更真实的滑块过渡与弹簧开合。
 3.2 带来三套内置 GPU 背景（NOVA / AURORA / MONO）、域扭曲星云着色器、
-完整的强调色 / 缩放 / 玻璃 / 背景速度 / 亮度 / 鼠标聚光个性化 API，
-演示程序本身就是一个实时外观测试台。
+完整的强调色 / 缩放 / 玻璃 / 背景速度 / 亮度 / 鼠标聚光个性化 API。
+3.3 新增**彗星式竖条多列模式（Columns）**：每个分类是一条独立竖栏，
+列内模块紧凑排列并原地展开设置，**每一条竖栏都拥有自己的动态 GPU 背景**，
+列间透明可见桌面；顶栏提供品牌 / 搜索 / 筛选 / 模式切换 / 关闭。
 
 ## 特性
 
@@ -18,6 +20,10 @@
 - **NOVA 界面**：256px 品牌侧栏（Logo + 版本徽标 + 分类滑轨 + 状态卡）、大标题工作区、
   搜索胶囊、模块卡片（图标块 / 状态胶囊 / 开关 / 展开箭头）、玻璃设置井、渐变滑条
   与键帽风格快捷键、底部状态栏。所有尺寸 / 字号 / 间距随 DPI 与面板缩放统一计算。
+- **彗星式竖条多列 GUI**：`SetGuiMode(GuiMode::Columns)` 切换为多列竖条布局：
+  顶栏胶囊 + 每个分类一条可独立滚动的竖栏；列内紧凑模块行、设置原地展开；
+  每条竖栏与顶栏分别运行背景着色器并按圆角裁剪，列间保持透明；
+  支持 `SetBackgroundPreset` 的全部三套 GPU 背景。面板模式标题栏也有快捷切换按钮。
 - **现代仪表盘组件**：标题旁 12 点活动环实时显示启用比例；`全部 / 已启用` 渐变筛选；
   列表上下滚动渐隐；卡片顶部玻璃高光；弹簧式面板开合。
 - **外观测试台**：演示程序打开即显示「外观」页，实时切换背景预设、强调色、
@@ -33,7 +39,7 @@
 - **现代 Shader**：HLSL 全屏后处理管线（`D3DCompile` 运行时编译 `ps_4_0`），`AddShaderPass` 注册任意自定义全屏着色器，多个 pass 按注册顺序串接，管线自动处理 Alpha 预乘转换。
 - **完整控件集**：功能开关（动画滑块）、可拖拽数值滑条（Int/Float，按 step 量化）、下拉选择框（浮层 + 悬停高亮）、颜色选择（设置名含 `色` / `RGB` / `color` 即识别，弹出系统取色器）、文本编辑（双击弹框）、分页设置、子功能嵌套、每功能独立快捷键（左键绑定 / 右键清除）。
 - **现代交互**：标题区域 / 顶部把手拖拽移动、分类滑轨与功能列表滚轮 + 可拖拽滚动条、
-  原地搜索（`Ctrl+K` 聚焦，实时过滤，`ESC` 清空，内置清除按钮）、
+  竖条模式每条竖栏独立滚轮 / 可拖拽滚动条、`Ctrl+K` 聚焦搜索（双模式共享搜索与筛选）、
   全部 / 已启用筛选、点击卡片开关、点击箭头展开设置、悬停描述提示。
 - **全套动画**：弹簧式面板开合、分类与筛选滑块平滑移动、行展开裁剪动画、
   开关滑块、Toast 进出场 / 内容交叉淡入 / 底部向上堆叠。
@@ -93,6 +99,8 @@ shader 编写约定（详见 [include/CClickGUI.h](include/CClickGUI.h)）：
 
 ```cpp
 SetBackgroundPreset("NOVA");      // NOVA / AURORA / MONO
+// 彗星式竖条多列布局：
+SetGuiMode(GuiMode::Columns);     // GuiMode::Panel 切回大面板
 // 或自定义 HLSL：
 SetBackgroundShaderFile("shaders/aurora.hlsl");
 
@@ -178,7 +186,7 @@ powershell -ExecutionPolicy Bypass -File release.ps1
 并按当前头文件版本号生成发布包：
 
 ```
-dist/CClickGUI-3.2.0-win64-mingw.zip
+dist/CClickGUI-3.3.0-win64-mingw.zip
 dist/SHA256SUMS.txt
 ```
 
@@ -198,7 +206,9 @@ dist/SHA256SUMS.txt
 | 点击快捷键行 / 右键 | 绑定组合键 / 清除 |
 | 搜索框点击 / `Ctrl+K` | 聚焦搜索（实时过滤，`ESC` 清空，× 清除） |
 | 标题区域 / 顶部把手拖拽 | 移动面板 |
-| 滚轮 | 滚轮位于分类栏时滚动分类，否则滚动功能列表 |
+| 滚轮 | 面板模式滚动列表；竖条模式滚动鼠标所在的竖栏 |
+| 布局切换按钮 / 外观页「界面布局」 | NOVA 面板 ↔ 彗星式竖条多列 |
+| `cgu_demo.exe columns` | 启动时直接以竖条多列模式打开 |
 
 ## 目录结构
 
@@ -211,7 +221,7 @@ src/Core.cpp          Registry / Feature 生命周期 / GUI 显隐 / 样式
 src/Draw.cpp          GPU 绘图基元（D2D 圆角矩形 / 渐变 / DWrite 文字）
 src/Shaders.cpp       HLSL 着色器管线（NOVA 背景 + 后处理，运行时编译）
 src/Anim.cpp          动画推进
-src/Render.cpp        NOVA 布局 / 侧栏 / 卡片 / 设置井 / Toast 渲染
+src/Render.cpp        NOVA 面板 / 彗星式竖条多列 / Toast 渲染
 src/Input.cpp         点击命中分发 / 拖拽 / 滚动 / 搜索键盘输入
 src/Dialogs.cpp       输入框 / 取色器 / 快捷键绑定工具
 src/Window.cpp        分层窗口 / GPU 呈现 / Tick / Per-Monitor DPI

@@ -427,6 +427,25 @@ void runBackgroundPass(GuiContext& c, const c_rect& panel, float timeSec, float 
 	rhi::unbindTargets();
 }
 
+// 竖条模式：顶栏 + 每一条竖栏各自绘制一份背景，逐区域预乘混合到 RT0
+void runBackgroundRegions(GuiContext& c, const std::vector<ShaderRegion>& regions, float openEase, float timeSec, float dtSec) {
+	if (c.w <= 0 || c.h <= 0 || regions.empty()) return;
+	std::lock_guard<std::recursive_mutex> lock(s_mtx);
+	if (!s_bg.enabled || s_bg.source.empty()) return;
+	if (!s_bg.compiled || s_bg.gen != rhi::generation()) compileBackground();
+	if (!s_bg.compiled) return;
+	if (dtSec <= 0.0f) dtSec = 0.016f;
+	if (dtSec > 0.25f) dtSec = 0.25f;
+	for (const auto& reg : regions) {
+		if (reg.rect.width() <= 0 || reg.rect.height() <= 0) continue;
+		rhi::setPanelInfo(reg.rect, reg.radius, openEase);
+		rhi::clearRenderTarget(1);
+		if (!rhi::runFullscreenPass(s_bg.ps, 0, 1, timeSec, dtSec, reg.rect)) { rhi::unbindTargets(); return; }
+		rhi::runFullscreenPass(rhi::psPremultiply(), 1, 0, timeSec, dtSec, reg.rect, true);
+	}
+	rhi::unbindTargets();
+}
+
 // ============================================================================
 // 后处理 pass 注册 API
 // ============================================================================

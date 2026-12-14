@@ -79,7 +79,7 @@ IDWriteFactory* dwrite();
 // 将 srcTex 采样后经 ps 写入 dstTex（0/1 两块等大纹理 ping-pong）。
 // 每次调用更新 CguiPerFrame 常量缓冲。
 bool runFullscreenPass(ID3D11PixelShader* ps, int srcTex, int dstTex,
-	float timeSec, float dtSec, const c_rect& region);
+	float timeSec, float dtSec, const c_rect& region, bool blend = false);
 // 编译像素着色器（ps_4_0）。source 应为「前置声明 + 用户源码」的完整文本。
 bool compilePixelShader(const std::string& source, const std::string& entry,
 	const char* profile, ID3D11PixelShader** out, std::string& err);

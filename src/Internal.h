@@ -35,6 +35,8 @@ struct GuiContext {
 	int moduleFilter;                    // 0=全部 1=仅已启用
 	int prevFilter;
 	float filterAnim;                    // 筛选滑块的过渡动画
+	GuiMode guiMode = GuiMode::Panel;    // 面板 / 竖条多列
+	std::vector<int> colScrollY;         // 竖条模式下每个分类列的独立滚动偏移
 	HWND hwnd;
 
 	std::vector<unsigned int> preFb;     // 预乘 Alpha 帧缓冲（GPU 读回，UpdateLayeredWindow 呈现）
@@ -61,7 +63,7 @@ struct GuiContext {
 			CloseGui, CloseToast, SelectCat, CaptureShortcut,
 			DragPanel, PickColor, RestartFeat, PageSelect,
 			SearchBoxClick, ClearSearch, ScrollBar, SelectDropdown, SelectOption, DragSlider,
-			FilterModules, CancelHotkeyCapture, NoopHit
+			FilterModules, ToggleGuiMode, ColumnScrollBar, CancelHotkeyCapture, NoopHit
 		} type;
 		c_rect rect;
 		c_rect track;                    // DragSlider：精确滑轨（渲染时写入）
@@ -93,6 +95,11 @@ struct GuiContext {
 	bool draggingCatScrollBar;
 	int catScrollDragStartY, catScrollDragStartScroll;
 	ScrollBarInfo catScrollBarInfo;
+
+	// ---- 竖条模式列滚动条拖拽 ----
+	bool draggingColScrollBar;
+	int colScrollCat, colScrollDragStartY, colScrollDragStartScroll;
+	ScrollBarInfo colScrollBarInfo;
 
 	// ---- 滑条拖拽（Int/Float 设置）----
 	struct SliderDrag { bool active; Feature* feat; Setting* set; c_rect track; } sliderDrag;
@@ -141,6 +148,7 @@ struct GuiContext {
 		nextId(1), draggingPanel(false), dragStartX(0), dragStartY(0), panelOffsetX(0), panelOffsetY(0),
 		draggingScrollBar(false), scrollDragStartY(0), scrollDragStartScroll(0), scrollBarInfo{ 0,0,0,0 },
 		draggingCatScrollBar(false), catScrollDragStartY(0), catScrollDragStartScroll(0), catScrollBarInfo{ 0,0,0,0 },
+		draggingColScrollBar(false), colScrollCat(0), colScrollDragStartY(0), colScrollDragStartScroll(0), colScrollBarInfo{ 0,0,0,0 },
 		mouseX(-1), mouseY(-1), lastFrameTime(0), lastTickTime(0), clipRect(0, 0, 0, 0), systemScale(1.0f),
 		searchActive(false), lastCursorBlink(0), cursorVisible(true),
 		guiAnimTarget(false), guiAnim(0.0f), catSwitchT(1.0f), prevSelCat(0), animDt(16.6f) {
@@ -162,7 +170,7 @@ struct GuiLayout {
 	float s = 1.0f;           // 有效缩放（guiScale × DPI × 开合缩放）
 
 	c_rect sidebar, main, header, brand;
-	c_rect searchBox, closeBtn;
+	c_rect searchBox, closeBtn, modeBtn;
 	c_rect navClip;           // 分类导航可见区域
 	int navX = 0, navTop = 0, navW = 0, navItemH = 0, navGap = 0;
 
@@ -171,6 +179,27 @@ struct GuiLayout {
 	int footerY = 0;          // 底部状态栏分隔线
 };
 CGUI_API GuiLayout computeLayout();
+
+// 彗星式竖条多列布局：顶栏 + 每个分类一条竖栏（每栏独立滚动 / GPU 背景）
+struct ColumnLayout {
+	int catIndex = 0;
+	c_rect rect, header, viewport;
+	int totalH = 0;
+	int scrollY = 0;
+	int maxScroll = 0;
+};
+struct ColumnsLayout {
+	bool valid = false;
+	float s = 1.0f;
+	float openEase = 0.0f;
+	c_rect topBar, brand, searchBox, filterBar, filterAll, filterActive, modeBtn, closeBtn;
+	std::vector<ColumnLayout> columns;
+};
+CGUI_API ColumnsLayout computeColumnsLayout();
+
+// 背景着色器需要绘制的区域（面板模式 1 个；竖条模式 = 顶栏 + 每一条竖栏）
+struct ShaderRegion { c_rect rect; float radius = 0.0f; };
+CGUI_API std::vector<ShaderRegion> computeShaderRegions(float& openEase);
 
 // ---- util：纯工具（混色 / 编码 / 插值 / 时间）----
 namespace util {
@@ -217,7 +246,11 @@ bool featureMatchesSearch(Feature* f, const std::string& query);
 void renderPageTabs(Feature* f, int x, int y, int w, const ThemeColor& tc, float s);
 int renderFeatureRow(Feature* f, int x, int y, int w, int indent, const ThemeColor& tc, const std::string& searchFilter, float s);
 int measureFeatureHeight(Feature* f, int w, float s, const std::string& searchFilter);   // 与 renderFeatureRow 高度一致（滚动/命中测量）
+int measureColumnFeature(Feature* f, int w, float s, const std::string& searchFilter);   // 竖条模式单模块高度
+int measureColumnContent(const std::string& category, int w, float s, const std::string& searchFilter);   // 竖条模式整列内容高度
+int renderColumnFeature(Feature* f, int x, int y, int w, int indent, const ThemeColor& tc, const std::string& searchFilter, float s);
 void renderClickGui();
+void renderClickGuiColumns();
 void renderSelectDropdownOverlay();
 void renderHotkeyCaptureOverlay();   // 快捷键捕获模态浮层
 void renderAll();
@@ -257,11 +290,13 @@ bool ensureSize(int w, int h);                      // 帧缓冲尺寸变化时�
 bool beginFrame();                                  // 清屏 + D2D BeginDraw
 bool endFrame();                                    // 弹空裁剪栈 + D2D EndDraw
 void syncClip(const c_rect& r);                     // 同步 D2D 轴对齐裁剪
+void clearRenderTarget(int idx);                    // 清空 RT0/RT1（竖条逐栏背景合成用）
 bool readbackRegion(const c_rect& reg, std::vector<unsigned int>& full);   // GPU → CPU 读回（预乘 BGRA）
 } // namespace rhi
 
 // ---- HLSL 着色器管线（Shaders.cpp）----
 void runBackgroundPass(GuiContext& c, const c_rect& panel, float timeSec, float dtSec);   // GUI 绘制前执行（背景）
+void runBackgroundRegions(GuiContext& c, const std::vector<ShaderRegion>& regions, float openEase, float timeSec, float dtSec);   // 竖条模式逐区域背景
 void runShaderPasses(GuiContext& c, float timeSec, float dtSec);   // endFrame 之后、readback 之前调用
 bool anyShaderPassEnabled();                        // 是否存在启用的 pass（驱动逐帧重绘）
 bool backgroundShaderActive();                      // 背景着色器是否启用并编译成功

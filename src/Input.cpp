@@ -265,6 +265,36 @@ bool handleClick(int x, int y, int dir) {
 			c.scrollY = 0;
 			ensureCategoryVisible(c.selCat);
 			return true;
+		case GuiContext::Hit::ToggleGuiMode:
+			SetGuiMode(c.guiMode == GuiMode::Panel ? GuiMode::Columns : GuiMode::Panel);
+			return true;
+		case GuiContext::Hit::ColumnScrollBar: {
+			ColumnsLayout L = computeColumnsLayout();
+			for (const auto& col : L.columns) {
+				if (col.catIndex != it->dir) continue;
+				int viewH = col.viewport.height();
+				if (col.totalH <= viewH || viewH <= 0) break;
+				int barW = std::max(3, (int)(4 * L.s));
+				int barH = std::max((int)(22 * L.s), viewH * viewH / col.totalH);
+				int barPos = (viewH - barH) * col.scrollY / std::max(1, col.totalH - viewH);
+				c_rect bar(col.rect.r - (int)(7 * L.s), col.viewport.t + barPos, barW, barH);
+				if (bar.contains(x, y)) {
+					c.draggingColScrollBar = true;
+					c.colScrollCat = col.catIndex;
+					c.colScrollDragStartY = y;
+					c.colScrollDragStartScroll = col.scrollY;
+					c.colScrollBarInfo = { col.viewport.t, viewH, col.totalH, barH };
+					SetCapture(c.hwnd);
+				} else {
+					int newScroll = (col.totalH - viewH) * (y - col.viewport.t - barH / 2) / (viewH - barH);
+					newScroll = std::max(0, std::min(col.totalH - viewH, newScroll));
+					if (col.catIndex >= 0 && col.catIndex < (int)c.colScrollY.size())
+						c.colScrollY[col.catIndex] = newScroll;
+				}
+				break;
+			}
+			return true;
+		}
 		case GuiContext::Hit::FilterModules: {
 			int nf = (it->dir == 1) ? 1 : 0;
 			if (nf != c.moduleFilter) {
@@ -460,6 +490,15 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 				newScroll = std::max(0, std::min(c.catScrollBarInfo.totalH - c.catScrollBarInfo.clipH, newScroll));
 				c.catScrollY = newScroll;
 				updateLayered();
+			} else if (c.draggingColScrollBar) {
+				int deltaY = y - c.colScrollDragStartY;
+				int denom = c.colScrollBarInfo.clipH - c.colScrollBarInfo.barH;
+				int newScroll = c.colScrollDragStartScroll;
+				if (denom > 0) newScroll = c.colScrollDragStartScroll + (c.colScrollBarInfo.totalH - c.colScrollBarInfo.clipH) * deltaY / denom;
+				newScroll = std::max(0, std::min(c.colScrollBarInfo.totalH - c.colScrollBarInfo.clipH, newScroll));
+				if (c.colScrollCat >= 0 && c.colScrollCat < (int)c.colScrollY.size())
+					c.colScrollY[c.colScrollCat] = newScroll;
+				updateLayered();
 			} else if (c.sliderDrag.active && c.sliderDrag.set) {
 				setSliderValueFromX(c.sliderDrag.set, x, c.sliderDrag.track);
 				updateLayered();
@@ -470,6 +509,7 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 		case WM_RBUTTONUP:
 			if (c.draggingScrollBar) c.draggingScrollBar = false;
 			if (c.draggingCatScrollBar) c.draggingCatScrollBar = false;
+			if (c.draggingColScrollBar) c.draggingColScrollBar = false;
 			if (c.sliderDrag.active) c.sliderDrag.active = false;
 			c.draggingPanel = false;
 			ReleaseCapture();
@@ -479,11 +519,30 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 				c.draggingPanel = false;
 				c.draggingScrollBar = false;
 				c.draggingCatScrollBar = false;
+				c.draggingColScrollBar = false;
 				c.sliderDrag.active = false;
 			}
 			return 0;
 		case WM_MOUSEWHEEL: {
 			int delta = GET_WHEEL_DELTA_WPARAM(wp);
+			if (c.guiMode == GuiMode::Columns) {
+				POINT pt = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+				ScreenToClient(hwnd, &pt);
+				ColumnsLayout L = computeColumnsLayout();
+				for (const auto& col : L.columns) {
+					if (!col.rect.contains(pt.x, pt.y)) continue;
+					int viewH = col.viewport.height();
+					if (col.maxScroll > 0) {
+						int step = std::max(20, viewH / 5);
+						int ns = std::clamp(col.scrollY + (delta > 0 ? -step : step), 0, col.maxScroll);
+						if (col.catIndex >= 0 && col.catIndex < (int)c.colScrollY.size())
+							c.colScrollY[col.catIndex] = ns;
+						updateLayered();
+					}
+					return 0;
+				}
+				return 0;
+			}
 			GuiLayout L = computeLayout();
 			float s = L.s;
 			auto cats = Registry::instance().categories();

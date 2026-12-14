@@ -5,12 +5,12 @@
 //  版本
 // ============================================================================
 #define CGUI_VERSION_MAJOR 3
-#define CGUI_VERSION_MINOR 2
+#define CGUI_VERSION_MINOR 3
 #define CGUI_VERSION_PATCH 0
-#define CGUI_VERSION_STRING "3.2.0"
+#define CGUI_VERSION_STRING "3.3.0"
 
 // ============================================================================
-//  CClickGUI 3.2 「NOVA」— 现代化 C++20 ClickGUI 框架（Win32，GPU 渲染）
+//  CClickGUI 3.3 「NOVA」— 现代化 C++20 ClickGUI 框架（Win32，GPU 渲染）
 //  提取自 LuxumbraCilent 3.0 的 ClickGUI 子系统并重构为独立框架。
 //
 //  架构：
@@ -20,6 +20,8 @@
 //      高质量抗锯齿文字），不再依赖 GDI 文字与 CPU 光栅化
 //    • NOVA 界面：品牌侧栏 + 分类滑轨 + 大标题工作区 + 玻璃模块卡片 +
 //      设置井 + 底部状态栏；布局 / 命中 / 滚动共用 computeLayout()
+//    • 彗星式竖条多列（GuiMode::Columns）：每个分类一条独立竖栏，
+//      每栏各自拥有 GPU 背景、独立滚动与列内设置展开
 //    • 现代 Shader：HLSL 背景 / 全屏后处理管线（D3DCompile 运行时编译
 //      ps_4_0），背景支持 cguiMouse 鼠标聚光
 //    • 渲染时构建命中区域（Hit）列表，点击时逆序遍历命中测试
@@ -385,6 +387,11 @@ struct AppearanceOptions {
 
 CGUI_API void SetAppearanceOptions(const AppearanceOptions& options);
 CGUI_API AppearanceOptions GetAppearanceOptions();
+
+// 界面布局：NOVA 面板（Panel）或彗星式竖条多列（Columns）
+enum class GuiMode { Panel, Columns };
+CGUI_API void SetGuiMode(GuiMode mode);
+CGUI_API [[nodiscard]] GuiMode GetGuiMode();
 
 struct NotifyStyle {
 	unsigned int bg = CG_RGB(24, 26, 37), text = CG_RGB(244, 245, 251), accent = CG_RGB(139, 123, 255);

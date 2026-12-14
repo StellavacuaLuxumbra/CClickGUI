@@ -77,8 +77,10 @@ static void applyAppearance(bool force = false) {
 	Setting* glassS = s_appearance.findSetting("玻璃浓度");
 	Setting* accentS = s_appearance.findSetting("强调色");
 	Setting* scaleS = s_appearance.findSetting("界面缩放");
-	if (!presetS || !bgS || !speedS || !brightS || !glowS || !glassS || !accentS || !scaleS) return;
+	Setting* layoutS = s_appearance.findSetting("界面布局");
+	if (!presetS || !bgS || !speedS || !brightS || !glowS || !glassS || !accentS || !scaleS || !layoutS) return;
 
+	std::string layout = layoutS->asString();
 	std::string preset = presetS->asString();
 	bool bg = bgS->asBool();
 	float speed = speedS->asFloat();
@@ -89,12 +91,15 @@ static void applyAppearance(bool force = false) {
 	float scale = scaleS->asFloat();
 
 	struct Cache {
-		std::string preset, accent;
+		std::string preset, accent, layout;
 		bool bg = true, valid = false;
 		float speed = 1.0f, bright = 1.0f, glow = 1.0f, glass = 0.5f, scale = 1.0f;
 	};
 	static Cache last;
 
+	if (!last.valid || force || layout != last.layout) {
+		SetGuiMode(layout == "竖条 Columns" ? GuiMode::Columns : GuiMode::Panel);
+	}
 	if (!last.valid || force || preset != last.preset) {
 		if (!SetBackgroundPreset(preset.c_str()))
 			printf("背景预设切换失败：%s\n", GetBackgroundShaderError().c_str());
@@ -130,6 +135,7 @@ static void applyAppearance(bool force = false) {
 
 	last.preset = preset;
 	last.accent = accent;
+	last.layout = layout;
 	last.bg = bg;
 	last.speed = speed;
 	last.bright = bright;
@@ -155,7 +161,7 @@ static void registerDemoShader() {
 	fflush(stdout);
 }
 
-int main() {
+int main(int argc, char** argv) {
 	SetConsoleOutputCP(CP_UTF8);
 	printf("CClickGUI Hello World（Alt+C 呼出面板，D3D11 GPU 渲染）\n");
 
@@ -168,6 +174,7 @@ int main() {
 	s_appearance.addSetting(Setting::Float("玻璃浓度", "面板暗色玻璃遮罩", 0.5f, 0.0f, 1.0f, 0.05f));
 	s_appearance.addSetting(Setting::Select("强调色", "界面主强调色", "紫罗兰", { "紫罗兰", "青蓝", "翠绿", "琥珀", "粉色" }));
 	s_appearance.addSetting(Setting::Float("界面缩放", "NOVA 面板整体缩放", 1.0f, 0.85f, 1.25f, 0.05f));
+	s_appearance.addSetting(Setting::Select("界面布局", "NOVA 面板 / 彗星式竖条多列", "NOVA 面板", { "NOVA 面板", "竖条 Columns" }));
 	s_appearance.expanded = true;
 	s_appearance.useWorkerThread = false;
 	s_appearance.setEnabled(true);
@@ -194,6 +201,12 @@ int main() {
 
 	s_exit.onEnable = [](Feature&) { g_running = false; };
 	Registry::instance().add(&s_exit);
+
+	// 可选启动参数 columns：直接以彗星式竖条多列模式打开
+	if (argc > 1 && argv[1] && std::string(argv[1]) == "columns") {
+		if (Setting* layout = s_appearance.findSetting("界面布局"))
+			layout->setString("竖条 Columns");
+	}
 
 	if (!InitGui()) { printf("InitGui 失败\n"); return 1; }
 

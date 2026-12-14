@@ -1158,6 +1158,194 @@
   }
   .reopen kbd { margin-left: 4px; }
 
+  /* ============================== 彗星式竖条多列模式 ============================== */
+  .columns-view { display: none; }
+  .window.columns {
+    width: min(1460px, 96vw);
+    height: min(760px, 92vh);
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+    overflow: visible;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .window.columns .window-bg,
+  .window.columns .window-spot,
+  .window.columns .sidebar,
+  .window.columns .main { display: none; }
+  .window.columns .columns-view {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding: 16px 18px;
+  }
+  .vtop {
+    flex: none;
+    width: min(680px, 100%);
+    height: 46px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 0 10px;
+    border-radius: 23px;
+    border: 1px solid rgba(255, 255, 255, .13);
+    background:
+      radial-gradient(80% 160% at 15% 0%, rgba(120, 90, 255, .24), transparent 60%),
+      linear-gradient(180deg, rgba(28, 30, 44, .76), rgba(12, 13, 20, .84));
+    backdrop-filter: blur(26px) saturate(140%);
+    -webkit-backdrop-filter: blur(26px) saturate(140%);
+    box-shadow: 0 22px 60px rgba(0, 0, 0, .48), inset 0 1px 0 rgba(255, 255, 255, .10);
+  }
+  .vbrand { display: flex; align-items: center; gap: 8px; flex: none; padding-right: 2px; }
+  .vlogo {
+    width: 28px; height: 28px; flex: none;
+    display: grid; place-items: center;
+    border-radius: 9px;
+    font-size: 13px; font-weight: 750; color: #fff;
+    background: linear-gradient(135deg, #9b7bff, #6d7dff 50%, #42a6ff);
+    box-shadow: 0 6px 16px rgba(100, 80, 255, .35), inset 0 1px 0 rgba(255, 255, 255, .4);
+  }
+  .vbrand span { font-size: 12.5px; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; }
+  .vtop .search { flex: 1 1 auto; width: auto; min-width: 110px; height: 32px; padding: 0 8px 0 10px; border-radius: 10px; }
+  .vtop .search input { font-size: 9.5px; }
+  .vtop .filters { flex: none; padding: 2px; border-radius: 8px; }
+  .vtop .chip { padding: 3px 7px; font-size: 8px; gap: 3px; border-radius: 6px; }
+  .vtop .chip b { font-size: 7px; padding: 1px 3px; }
+  .vtop .filter-glider { top: 2px; bottom: 2px; border-radius: 6px; }
+  .vtop .icon-btn { width: 32px; height: 32px; flex: none; border-radius: 10px; }
+  .vcols {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    display: flex;
+    align-items: flex-start;
+    justify-content: safe center;
+    gap: 8px;
+    padding: 2px 2px 12px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(139, 123, 255, .4) transparent;
+  }
+  .vcol {
+    --c: #8b7bff;
+    flex: 1 1 0;
+    min-width: 168px;
+    max-width: 236px;
+    max-height: 100%;
+    display: flex;
+    flex-direction: column;
+    border-radius: 18px;
+    border: 1px solid rgba(255, 255, 255, .13);
+    background:
+      radial-gradient(120% 80% at 20% 0%, color-mix(in srgb, var(--c) 34%, transparent), transparent 62%),
+      linear-gradient(180deg, rgba(22, 24, 38, .68), rgba(8, 9, 15, .86));
+    backdrop-filter: blur(28px) saturate(140%);
+    -webkit-backdrop-filter: blur(28px) saturate(140%);
+    box-shadow: 0 22px 60px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .09);
+    overflow: hidden;
+  }
+  .vhead {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 11px 12px 9px;
+    border-bottom: 1px solid rgba(255, 255, 255, .07);
+  }
+  .vdot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--c); box-shadow: 0 0 12px var(--c); }
+  .vhead .vname { flex: 1; min-width: 0; font-size: 13px; font-weight: 650; color: #f1f3fa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .vcount { flex: none; padding: 2px 6px; border-radius: 6px; font-size: 7.5px; font-weight: 600; color: #9aa1b5; background: rgba(255, 255, 255, .07); font-variant-numeric: tabular-nums; }
+  .vbody {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(139, 123, 255, .45) transparent;
+  }
+  .vbody::-webkit-scrollbar { width: 6px; }
+  .vbody::-webkit-scrollbar-thumb { background: rgba(139, 123, 255, .5); border-radius: 99px; }
+  .vfeat {
+    --tile: #8b7bff;
+    flex: none;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, .05);
+    background: rgba(255, 255, 255, .035);
+    overflow: hidden;
+    transition: border-color .2s, background .2s;
+  }
+  .vfeat:hover { border-color: rgba(255, 255, 255, .12); background: rgba(255, 255, 255, .055); }
+  .vfeat.enabled {
+    border-color: color-mix(in srgb, var(--tile) 25%, transparent);
+    background: linear-gradient(90deg, color-mix(in srgb, var(--tile) 13%, transparent), rgba(255, 255, 255, .03) 70%);
+  }
+  .vfeat-head { display: flex; align-items: center; gap: 5px; padding: 5px 6px; cursor: pointer; }
+  .vtile {
+    width: 24px; height: 24px; flex: none;
+    display: grid; place-items: center;
+    border-radius: 7px;
+    font-size: 10px; font-weight: 750; color: var(--tile);
+    background: color-mix(in srgb, var(--tile) 16%, transparent);
+    border: 1px solid color-mix(in srgb, var(--tile) 24%, transparent);
+  }
+  .vfeat.enabled .vtile { background: color-mix(in srgb, var(--tile) 26%, transparent); }
+  .vfeat .vname { flex: 1; min-width: 0; font-size: 10px; font-weight: 600; color: #e9ebf5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .vfeat .switch { width: 28px; height: 15px; flex: none; }
+  .vfeat .switch .knob { width: 9px; height: 9px; top: 3px; left: 3px; }
+  .vfeat .switch.on .knob { transform: translateX(13px); }
+  .vfeat .chev { width: 18px; height: 18px; flex: none; border-radius: 5px; }
+  .vfeat .chev svg { width: 9px; height: 9px; }
+  .vdetails { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .36s var(--ease); }
+  .vfeat.open .vdetails { grid-template-rows: 1fr; }
+  .vdetails-inner { overflow: hidden; min-height: 0; pointer-events: none; }
+  .vfeat.open .vdetails-inner { pointer-events: auto; }
+  .vwell {
+    margin: 0 5px 5px;
+    padding: 4px;
+    border-radius: 9px;
+    background: rgba(0, 0, 0, .24);
+    border: 1px solid rgba(255, 255, 255, .05);
+  }
+  .vwell .tabs { margin: 1px 1px 4px; padding: 2px; }
+  .vwell .tab { padding: 3px 8px; font-size: 8px; border-radius: 6px; }
+  .vwell .setting { min-height: 28px; padding: 4px 4px; gap: 5px; border-radius: 6px; }
+  .vwell .setting .label { font-size: 8.5px; }
+  .vwell .setting .value { font-size: 8px; }
+  .vwell .slider-setting { padding: 5px 4px 4px; }
+  .vwell .slider-top { margin-bottom: 2px; }
+  .vwell .range { height: 13px; }
+  .vwell .range::-webkit-slider-thumb { width: 11px; height: 11px; margin-top: -3.5px; }
+  .vwell .select { min-width: 68px; width: 78px; padding: 4px 18px 4px 6px; font-size: 8px; background-position: right 5px center; }
+  .vwell .mini-switch { width: 28px; height: 15px; }
+  .vwell .mini-switch::after { width: 9px; height: 9px; top: 3px; left: 3px; }
+  .vwell .mini-switch.on::after { transform: translateX(13px); }
+  .vwell .keycap { min-width: 28px; padding: 3px 6px; font-size: 8px; }
+  .vwell .color-pill { padding: 2px 5px 2px 2px; gap: 4px; }
+  .vwell .color-pill input[type="color"] { width: 18px; height: 16px; }
+  .vwell .hex { font-size: 7.5px; }
+  .vwell .text-input { width: 76px; padding: 4px 5px; font-size: 8px; }
+  .vempty {
+    margin: 80px auto;
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    padding: 28px 38px;
+    border-radius: 18px;
+    border: 1px solid rgba(255, 255, 255, .1);
+    background: rgba(16, 17, 26, .78);
+    backdrop-filter: blur(24px);
+    color: var(--faint);
+  }
+  .vempty b { font-size: 12px; color: #d5d8e6; }
+
   @media (max-width: 980px) {
     .sidebar { flex-basis: 226px; width: 226px; padding-left: 14px; padding-right: 14px; }
     .main { padding: 24px 22px 0; }
@@ -1191,7 +1379,7 @@
         <div class="logo">C</div>
         <div>
           <div class="brand-name">CClickGUI <span class="nova-badge">NOVA</span></div>
-          <div class="brand-sub">v3.2 · GPU INTERFACE</div>
+          <div class="brand-sub">v3.3 · GPU INTERFACE</div>
         </div>
       </div>
 
@@ -1238,6 +1426,12 @@
             <input id="searchInput" type="text" placeholder="搜索模块..." spellcheck="false" autocomplete="off" aria-label="搜索模块" />
             <button class="search-clear" id="searchClear" aria-label="清空搜索">×</button>
           </div>
+          <button class="icon-btn" id="modeBtn" aria-label="切换竖条模式" title="彗星式竖条多列">
+            <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+              <rect x="1.8" y="2.2" width="4" height="9.6" rx="1.3" stroke="currentColor" stroke-width="1.3"/>
+              <rect x="8.2" y="2.2" width="4" height="9.6" rx="1.3" stroke="currentColor" stroke-width="1.3"/>
+            </svg>
+          </button>
           <button class="icon-btn close" id="closeBtn" aria-label="关闭面板">
             <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true">
               <path d="M3 3 L11 11 M11 3 L3 11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
@@ -1263,9 +1457,41 @@
 
       <footer class="foot">
         <span class="hint" id="hint">左键点击模块开关 · 点击右侧箭头展开设置</span>
-        <span class="engine">NOVA ENGINE · v3.2</span>
+        <span class="engine">NOVA ENGINE · v3.3</span>
       </footer>
     </main>
+
+    <!-- 彗星式竖条多列视图 -->
+    <div class="columns-view" id="columnsView">
+      <div class="vtop">
+        <div class="vbrand"><div class="vlogo">C</div><span>CClickGUI</span></div>
+        <div class="search" id="vSearchBox">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <circle cx="7" cy="7" r="4.6" stroke="currentColor" stroke-width="1.4"/>
+            <path d="M10.5 10.5 L14 14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+          </svg>
+          <input id="vSearchInput" type="text" placeholder="搜索模块..." spellcheck="false" autocomplete="off" aria-label="搜索模块" />
+          <button class="search-clear" id="vSearchClear" aria-label="清空搜索">×</button>
+        </div>
+        <div class="filters" id="vFilters">
+          <span class="filter-glider" id="vFilterGlider"></span>
+          <button class="chip active" data-filter="all">全部 <b id="vFilterAll">18</b></button>
+          <button class="chip" data-filter="active">已启用 <b id="vFilterActive">5</b></button>
+        </div>
+        <button class="icon-btn" id="vModeBtn" aria-label="返回面板模式" title="返回 NOVA 面板">
+          <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+            <rect x="1.8" y="2.2" width="10.4" height="9.6" rx="2.2" stroke="currentColor" stroke-width="1.3"/>
+            <path d="M5.4 2.6 V11.4" stroke="currentColor" stroke-width="1.3"/>
+          </svg>
+        </button>
+        <button class="icon-btn close" id="vCloseBtn" aria-label="关闭面板">
+          <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+            <path d="M3 3 L11 11 M11 3 L3 11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+      <div class="vcols" id="vcols"></div>
+    </div>
   </section>
 </div>
 
@@ -1479,7 +1705,8 @@
     catIndex: 0,
     search: "",
     filter: "all",
-    hovered: null
+    hovered: null,
+    columns: false
   };
 
   // ------- DOM -------
@@ -1499,6 +1726,18 @@
   const filterGlider = document.getElementById("filterGlider");
   const filterAllCount = document.getElementById("filterAllCount");
   const filterActiveCount = document.getElementById("filterActiveCount");
+  const columnsEl = document.getElementById("columnsView");
+  const vcolsEl = document.getElementById("vcols");
+  const vSearchBox = document.getElementById("vSearchBox");
+  const vSearchInput = document.getElementById("vSearchInput");
+  const vSearchClear = document.getElementById("vSearchClear");
+  const vFiltersEl = document.getElementById("vFilters");
+  const vFilterGlider = document.getElementById("vFilterGlider");
+  const vFilterAllCount = document.getElementById("vFilterAll");
+  const vFilterActiveCount = document.getElementById("vFilterActive");
+  const modeBtn = document.getElementById("modeBtn");
+  const vModeBtn = document.getElementById("vModeBtn");
+  const vCloseBtn = document.getElementById("vCloseBtn");
   const actArc = document.getElementById("actArc");
   const toastsEl = document.getElementById("toasts");
   const reopenEl = document.getElementById("reopen");
@@ -1574,16 +1813,30 @@
     return state.filter === "active" ? base.filter(f => f.enabled) : base;
   }
 
-  function positionFilterGlider() {
-    if (!filterGlider) return;
-    const chip = filtersEl.querySelector(`.chip[data-filter="${state.filter}"]`);
+  function positionOneFilterGlider(filters, glider) {
+    if (!filters || !glider) return;
+    const chip = filters.querySelector(`.chip[data-filter="${state.filter}"]`);
     if (!chip) return;
-    filterGlider.style.left = chip.offsetLeft + "px";
-    filterGlider.style.width = chip.offsetWidth + "px";
+    glider.style.left = chip.offsetLeft + "px";
+    glider.style.width = chip.offsetWidth + "px";
+  }
+
+  function positionFilterGlider() {
+    positionOneFilterGlider(filtersEl, filterGlider);
+    if (state.columns) positionOneFilterGlider(vFiltersEl, vFilterGlider);
+  }
+
+  function syncSearchInputs() {
+    const has = !!state.search;
+    if (searchInput.value !== state.search) searchInput.value = state.search;
+    if (vSearchInput.value !== state.search) vSearchInput.value = state.search;
+    searchBox.classList.toggle("has-value", has);
+    vSearchBox.classList.toggle("has-value", has);
   }
 
   // ------- 头部 / 统计 -------
   function updateChrome() {
+    syncSearchInputs();
     CATEGORIES.forEach((cat, i) => {
       const el = navEl.querySelector(`[data-count="${i}"]`);
       if (el) el.textContent = String(cat.features.length).padStart(2, "0");
@@ -1753,6 +2006,115 @@
     requestAnimationFrame(positionFilterGlider);
   }
 
+  // ------- 彗星式竖条多列视图 -------
+  function renderColumnFeature(f) {
+    const hasSettings = featureHasSettings(f);
+    let settings = f.settings || [];
+    if (f.tabs && f.tabs.length) settings = settings.filter(s => !s.page || s.page === f.activeTab);
+    const tabsHtml = (f.tabs && f.tabs.length) ? `
+      <div class="tabs">
+        ${f.tabs.map(t => `<button class="tab ${t === f.activeTab ? "active" : ""}" data-action="tab" data-tab="${esc(t)}">${esc(t)}</button>`).join("")}
+      </div>` : "";
+    const glyph = f.glyph || f.name.slice(0, 2);
+    const glyphSize = String(glyph).length > 2 ? 8 : 10;
+    return `
+      <div class="vfeat ${f.enabled ? "enabled" : ""} ${f.open ? "open" : ""}" data-id="${f.id}" style="--tile:${f.color}">
+        <div class="vfeat-head">
+          <span class="vtile" style="font-size:${glyphSize}px">${esc(glyph)}</span>
+          <span class="vname">${esc(f.name)}</span>
+          <span class="switch ${f.enabled ? "on" : ""}" role="switch" aria-checked="${f.enabled}"><span class="knob"></span></span>
+          ${hasSettings ? `
+            <button class="chev" data-action="expand" aria-label="${f.open ? "收起" : "展开"}设置" aria-expanded="${f.open}">
+              <svg width="9" height="9" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                <path d="M2.5 4.5 L6 8 L9.5 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>` : ""}
+        </div>
+        ${hasSettings ? `
+          <div class="vdetails">
+            <div class="vdetails-inner">
+              <div class="vwell">
+                ${tabsHtml}
+                ${settings.map(s => renderSetting(f, s)).join("")}
+              </div>
+            </div>
+          </div>` : ""}
+      </div>`;
+  }
+
+  function renderColumns(preserveScroll = false) {
+    if (!state.columns) return;
+    syncSearchInputs();
+    const scrolls = {};
+    if (preserveScroll) {
+      vcolsEl.querySelectorAll(".vcol").forEach(c => {
+        const b = c.querySelector(".vbody");
+        if (b) scrolls[c.dataset.cat] = b.scrollTop;
+      });
+    }
+    const q = state.search.trim();
+    const base = q ? ALL_FEATURES.filter(f => matchFeature(f, q)) : ALL_FEATURES;
+    const baseActive = activeCount(base);
+
+    vFilterAllCount.textContent = String(base.length);
+    vFilterActiveCount.textContent = String(baseActive);
+    vFiltersEl.querySelectorAll(".chip").forEach(el => {
+      const active = el.dataset.filter === state.filter;
+      el.classList.toggle("active", active);
+      el.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+    requestAnimationFrame(positionFilterGlider);
+
+    const cols = [];
+    CATEGORIES.forEach(cat => {
+      const feats = cat.features.filter(f =>
+        (!q || matchFeature(f, q)) && (state.filter !== "active" || f.enabled));
+      if (!feats.length) return;
+      const act = feats.filter(f => f.enabled).length;
+      cols.push(`
+        <div class="vcol" data-cat="${cat.id}" style="--c:${cat.dot}">
+          <div class="vhead">
+            <span class="vdot"></span>
+            <span class="vname">${esc(cat.name)}</span>
+            <span class="vcount">${act}/${feats.length}</span>
+          </div>
+          <div class="vbody">${feats.map(renderColumnFeature).join("")}</div>
+        </div>`);
+    });
+
+    if (!cols.length) {
+      const onlyActive = state.filter === "active";
+      vcolsEl.innerHTML = `
+        <div class="vempty">
+          <b>${onlyActive ? "暂无启用的模块" : "没有找到匹配的模块"}</b>
+          <span>${onlyActive
+            ? "先启用一个模块，或切换回「全部」"
+            : (q ? `换个关键词试试，或清除 “${esc(q)}”` : "暂无模块")}</span>
+        </div>`;
+    } else {
+      vcolsEl.innerHTML = cols.join("");
+      if (preserveScroll) {
+        vcolsEl.querySelectorAll(".vcol").forEach(c => {
+          const b = c.querySelector(".vbody");
+          if (b && scrolls[c.dataset.cat] != null) b.scrollTop = scrolls[c.dataset.cat];
+        });
+      }
+    }
+    requestAnimationFrame(positionFilterGlider);
+  }
+
+  function refreshCurrent(preserveScroll = false) {
+    if (state.columns) renderColumns(preserveScroll);
+    else renderList(preserveScroll);
+  }
+
+  function setColumnsMode(on) {
+    state.columns = !!on;
+    win.classList.toggle("columns", state.columns);
+    if (state.columns) renderColumns();
+    else renderList();
+  }
+
   // ------- 交互：导航 -------
   navEl.addEventListener("click", (e) => {
     const item = e.target.closest(".nav-item");
@@ -1761,8 +2123,7 @@
     if (Number.isNaN(idx)) return;
     state.catIndex = idx;
     state.search = "";
-    searchInput.value = "";
-    searchBox.classList.remove("has-value");
+    syncSearchInputs();
     renderList();
   });
   navEl.addEventListener("keydown", (e) => {
@@ -1778,7 +2139,104 @@
     const chip = e.target.closest(".chip");
     if (!chip) return;
     state.filter = chip.dataset.filter;
-    renderList();
+    refreshCurrent();
+  });
+  vFiltersEl.addEventListener("click", (e) => {
+    const chip = e.target.closest(".chip");
+    if (!chip) return;
+    state.filter = chip.dataset.filter;
+    refreshCurrent();
+  });
+
+  // ------- 交互：面板 / 竖条模式切换 -------
+  modeBtn.addEventListener("click", () => setColumnsMode(!state.columns));
+  vModeBtn.addEventListener("click", () => setColumnsMode(false));
+
+  // ------- 交互：竖条多列 -------
+  vcolsEl.addEventListener("click", (e) => {
+    const card = e.target.closest(".vfeat");
+    if (!card) return;
+    const f = byId.get(card.dataset.id);
+    if (!f) return;
+    const actionEl = e.target.closest("[data-action]");
+    const action = actionEl ? actionEl.dataset.action : "";
+
+    if (action === "expand") { f.open = !f.open; renderColumns(true); return; }
+    if (action === "tab") { f.activeTab = actionEl.dataset.tab; renderColumns(true); return; }
+    if (action === "toggle-bool") {
+      const setting = e.target.closest(".setting");
+      if (!setting) return;
+      const st = f.settings[Number(setting.dataset.set)];
+      if (!st) return;
+      st.value = !st.value;
+      renderColumns(true);
+      return;
+    }
+    if (action === "keybind") {
+      const setting = e.target.closest(".setting");
+      if (!setting) return;
+      const st = f.settings[Number(setting.dataset.set)];
+      if (!st) return;
+      if (f.capturing) { f.capturing = false; renderColumns(true); return; }
+      ALL_FEATURES.forEach(x => { x.capturing = false; });
+      f.capturing = true;
+      f.captureSet = st;
+      renderColumns(true);
+      return;
+    }
+    if (!action) {
+      if (e.target.closest(".vdetails") || !e.target.closest(".vfeat-head")) return;
+      f.enabled = !f.enabled;
+      renderColumns(true);
+    }
+  });
+
+  vcolsEl.addEventListener("input", (e) => {
+    const card = e.target.closest(".vfeat");
+    if (!card) return;
+    const f = byId.get(card.dataset.id);
+    if (!f) return;
+    if (e.target.matches('input[type="range"][data-action="slider"]')) {
+      const setting = e.target.closest(".setting");
+      const st = f.settings[Number(setting.dataset.set)];
+      if (!st) return;
+      st.value = Number(e.target.value);
+      e.target.style.setProperty("--p", sliderPercent(st) + "%");
+      const valEl = setting.querySelector('[data-role="slider-value"]');
+      if (valEl) valEl.textContent = formatSettingValue(st);
+      return;
+    }
+    if (e.target.matches('input[type="color"]')) {
+      const setting = e.target.closest(".setting");
+      const st = f.settings[Number(setting.dataset.set)];
+      if (!st) return;
+      st.value = e.target.value;
+      const hex = setting.querySelector('[data-role="hex"]');
+      if (hex) hex.textContent = String(e.target.value).toUpperCase();
+      return;
+    }
+    if (e.target.matches('input[data-action="text"]')) {
+      const setting = e.target.closest(".setting");
+      const st = f.settings[Number(setting.dataset.set)];
+      if (st) st.value = e.target.value;
+    }
+  });
+
+  vcolsEl.addEventListener("change", (e) => {
+    const card = e.target.closest(".vfeat");
+    if (!card) return;
+    const f = byId.get(card.dataset.id);
+    if (!f) return;
+    if (e.target.matches('select[data-action="select"]')) {
+      const setting = e.target.closest(".setting");
+      const st = f.settings[Number(setting.dataset.set)];
+      if (st) st.value = e.target.value;
+    }
+    if (e.target.matches('input[data-action="text"]')) {
+      const setting = e.target.closest(".setting");
+      const st = f.settings[Number(setting.dataset.set)];
+      if (st) st.value = e.target.value;
+    }
   });
 
   // ------- 交互：列表 -------
@@ -1902,7 +2360,7 @@
       e.stopPropagation();
       if (e.key === "Escape") {
         capturing.capturing = false;
-        renderList(true);
+        refreshCurrent(true);
         return;
       }
       if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
@@ -1916,55 +2374,61 @@
       if (capturing.captureSet) capturing.captureSet.value = parts.join("+");
       capturing.capturing = false;
       capturing.captureSet = null;
-      renderList(true);
+      refreshCurrent(true);
       return;
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
-      searchInput.focus();
-      searchInput.select();
+      const activeSearch = state.columns ? vSearchInput : searchInput;
+      activeSearch.focus();
+      activeSearch.select();
       return;
     }
     if (e.key === "Escape") {
-      if (document.activeElement === searchInput || state.search) {
+      const activeSearch = state.columns ? vSearchInput : searchInput;
+      if (document.activeElement === activeSearch || state.search) {
         state.search = "";
-        searchInput.value = "";
-        searchBox.classList.remove("has-value");
-        searchInput.blur();
-        renderList();
+        syncSearchInputs();
+        activeSearch.blur();
+        refreshCurrent();
       }
     }
   });
 
   // ------- 搜索框 -------
-  searchInput.addEventListener("input", () => {
-    state.search = searchInput.value;
-    searchBox.classList.toggle("has-value", !!state.search);
-    renderList();
-  });
-  searchInput.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
-      e.stopPropagation();
+  function applySearch(value) {
+    state.search = value;
+    syncSearchInputs();
+    refreshCurrent();
+  }
+  function bindSearchInput(input, clearBtn) {
+    input.addEventListener("input", () => applySearch(input.value));
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        state.search = "";
+        syncSearchInputs();
+        input.blur();
+        refreshCurrent();
+      }
+    });
+    clearBtn.addEventListener("click", () => {
       state.search = "";
-      searchInput.value = "";
-      searchBox.classList.remove("has-value");
-      searchInput.blur();
-      renderList();
-    }
-  });
-  searchClear.addEventListener("click", () => {
-    state.search = "";
-    searchInput.value = "";
-    searchBox.classList.remove("has-value");
-    searchInput.focus();
-    renderList();
-  });
+      syncSearchInputs();
+      input.focus();
+      refreshCurrent();
+    });
+  }
+  bindSearchInput(searchInput, searchClear);
+  bindSearchInput(vSearchInput, vSearchClear);
 
   // ------- 关闭 / 重新打开 -------
-  document.getElementById("closeBtn").addEventListener("click", () => {
+  function hideWindow() {
     win.classList.add("hidden");
     reopenEl.classList.add("show");
-  });
+  }
+  document.getElementById("closeBtn").addEventListener("click", hideWindow);
+  vCloseBtn.addEventListener("click", hideWindow);
   reopenEl.addEventListener("click", () => {
     win.classList.remove("hidden");
     reopenEl.classList.remove("show");

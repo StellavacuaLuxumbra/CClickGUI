@@ -109,6 +109,17 @@ void SetAppearanceOptions(const AppearanceOptions& o) {
 	c.appearance.mouseGlow = std::clamp(o.mouseGlow, 0.0f, 2.0f);
 }
 AppearanceOptions GetAppearanceOptions() { return detail::ctx().appearance; }
+void SetGuiMode(GuiMode mode) {
+	auto& c = detail::ctx();
+	std::lock_guard<std::recursive_mutex> lock(c.mtx);
+	if (c.guiMode == mode) return;
+	c.guiMode = mode;
+	c.scrollY = 0;
+	c.selectDropdown.active = false;
+	c.selectDropdown.feat = nullptr;
+	c.selectDropdown.set = nullptr;
+}
+GuiMode GetGuiMode() { return detail::ctx().guiMode; }
 NotifyStyle GetNotifyStyle() { return detail::ctx().notifyStyle; }
 void SetNotifyStyle(const NotifyStyle& ns) { detail::ctx().notifyStyle = ns; }
 
