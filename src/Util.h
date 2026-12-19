@@ -29,7 +29,10 @@ inline unsigned int alphaBlend(unsigned int dst, unsigned int src) {
 inline ThemeColor getCustomTheme(const UIStyle& style) {
 	ThemeColor c;
 	c.bg = style.guiBg; c.panel = style.guiBg; c.text = style.guiText;
-	c.sub = (style.guiText & 0x00FFFFFFu) | (158u << 24);
+	// 霜白（浅色模式）使用更深的副文字色保证对比度
+	c.sub = (style.guiStyleMode == GuiStyleMode::Frost)
+		? CG_RGB(74, 92, 118)
+		: ((style.guiText & 0x00FFFFFFu) | (158u << 24));
 	c.accent = style.guiAccent; c.border = style.guiBorder;
 	return c;
 }

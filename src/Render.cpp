@@ -28,9 +28,9 @@ constexpr unsigned int kCyan    = CG_RGB(85, 217, 255);
 constexpr unsigned int kGreen   = CG_RGB(74, 222, 128);
 constexpr unsigned int kAmber   = CG_RGB(255, 196, 107);
 constexpr unsigned int kPink    = CG_RGB(255, 122, 184);
-constexpr unsigned int kText    = CG_RGB(244, 245, 251);
-constexpr unsigned int kSub     = CG_RGB(150, 157, 176);
-constexpr unsigned int kFaint   = CG_RGB(98, 106, 126);
+constexpr unsigned int kBaseText  = CG_RGB(244, 245, 251);
+constexpr unsigned int kBaseSub   = CG_RGB(150, 157, 176);
+constexpr unsigned int kBaseFaint = CG_RGB(98, 106, 126);
 constexpr unsigned int kPalette[] = { kAccent, kCyan, kGreen, kAmber, kPink, CG_RGB(167, 139, 250) };
 
 inline int P(float s, float v) { return (int)std::lround(v * s); }
@@ -39,6 +39,356 @@ inline unsigned int fade(unsigned int col, float a) {
 }
 inline unsigned int withAlpha(unsigned int col, int a) {
 	return (col & 0x00FFFFFFu) | ((unsigned int)std::clamp(a, 0, 255) << 24);
+}
+// 皮肤系统：显示模式 / 圆角倍率 / 第二强调色 / 面板玻璃底 / 卡片表面底
+inline GuiStyleMode skinModeOf(const UIStyle& st) {
+	return st.custom ? st.guiStyleMode : GuiStyleMode::Glass;
+}
+inline GuiStyleMode curSkinMode() { return skinModeOf(ctx().style); }
+inline bool skinIsFrost() { return curSkinMode() == GuiStyleMode::Frost; }
+inline bool skinIsPixel() { return curSkinMode() == GuiStyleMode::Pixel; }
+inline bool skinIsNeon() { return curSkinMode() == GuiStyleMode::Neon; }
+inline bool skinIsMinimal() { return curSkinMode() == GuiStyleMode::Minimal; }
+inline bool skinIsVelvet() { return curSkinMode() == GuiStyleMode::Velvet; }
+
+inline float skinRadiusScale(const UIStyle& st) {
+	return st.custom ? std::clamp(st.guiRadiusScale, 0.0f, 1.6f) : 1.0f;
+}
+inline int R(float s, float v) {
+	const UIStyle& st = ctx().style;
+	GuiStyleMode m = skinModeOf(st);
+	if (m == GuiStyleMode::Pixel) return 0;
+	if (m == GuiStyleMode::Neon) return std::max(1, (int)std::lround(std::min(v, 2.5f) * s));
+	if (m == GuiStyleMode::Minimal) return std::max(1, (int)std::lround(v * s * 0.28f));
+	return std::max(1, (int)std::lround(v * s * skinRadiusScale(st)));
+}
+inline unsigned int skinAccent2(unsigned int accent, const UIStyle& st) {
+	return (st.custom && st.guiAccent2) ? st.guiAccent2 : rgbaLerp(accent, CG_RGB(80, 170, 255), 0.42f);
+}
+inline unsigned int skinPanelTint(const UIStyle& st) {
+	return (st.custom && st.guiPanelTint) ? st.guiPanelTint : CG_RGB(6, 7, 12);
+}
+inline unsigned int skinSurfaceTint(const UIStyle& st) {
+	return (st.custom && st.guiSurfaceTint) ? st.guiSurfaceTint : CG_RGB(37, 39, 54);
+}
+
+// 文字色随显示模式切换：霜白为深色文字，MC像素为偏暖的浅色
+inline unsigned int uiText() {
+	const UIStyle& st = ctx().style;
+	if (skinModeOf(st) == GuiStyleMode::Frost) return CG_RGB(20, 30, 46);
+	return (st.custom && st.guiText) ? withAlpha(st.guiText, 255) : kBaseText;
+}
+inline unsigned int uiSub() {
+	GuiStyleMode m = curSkinMode();
+	if (m == GuiStyleMode::Frost) return CG_RGB(74, 92, 118);
+	if (m == GuiStyleMode::Pixel) return CG_RGB(198, 198, 188);
+	return kBaseSub;
+}
+inline unsigned int uiFaint() {
+	GuiStyleMode m = curSkinMode();
+	if (m == GuiStyleMode::Frost) return CG_RGB(116, 134, 160);
+	if (m == GuiStyleMode::Pixel) return CG_RGB(148, 148, 140);
+	return kBaseFaint;
+}
+inline unsigned int binaryAccent(unsigned int accent) { return (accent & 0x00FFFFFFu) | 0xFF000000u; }
+// 强调色背景上的文字色：亮色（如霜白模式）改用深色字保证对比度
+inline unsigned int onAccentText(unsigned int accent) {
+	int lum = (CG_R(accent) * 299 + CG_G(accent) * 587 + CG_B(accent) * 114) / 1000;
+	return lum > 172 ? CG_RGB(18, 24, 34) : CG_RGB(255, 255, 255);
+}
+// 浅色表面上用作文字 / 数值的强调色：霜白模式自动压暗保证可读
+inline unsigned int accentInk(unsigned int accent) {
+	unsigned int c = binaryAccent(accent);
+	if (skinIsFrost()) return rgbaLerp(c, CG_RGB(18, 44, 86), 0.38f);
+	return c;
+}
+inline unsigned int rowHoverTint() {
+	if (skinIsFrost()) return CG_ARGB(20, 30, 50, 85);
+	if (skinIsMinimal()) return CG_ARGB(12, 255, 255, 255);
+	return CG_ARGB(16, 255, 255, 255);
+}
+inline unsigned int valueChipBg() {
+	GuiStyleMode m = curSkinMode();
+	if (m == GuiStyleMode::Frost) return CG_ARGB(28, 40, 70, 110);
+	if (m == GuiStyleMode::Pixel) return CG_ARGB(235, 30, 32, 40);
+	if (m == GuiStyleMode::Minimal) return CG_ARGB(28, 255, 255, 255);
+	return CG_ARGB(150, 255, 255, 255);
+}
+// 滑条视觉值：拖动时 uiValue 连续跟随鼠标（显示两位假精度小数），
+// 实际模块值仍由 step 量化；外部修改实际值时自动重置视觉。
+inline void syncSliderVisual(Setting& st) {
+	float actual = (st.type == SettingType::Int) ? (float)st.asInt() : st.asFloat();
+	if (!st.uiSmooth || std::fabs(st.uiLastActual - actual) > 1e-4f) {
+		st.uiValue = actual;
+		st.uiLastActual = actual;
+		st.uiSmooth = true;
+	}
+	float lo = std::min(st.minVal, st.maxVal);
+	float hi = std::max(st.minVal, st.maxVal);
+	st.uiValue = std::clamp(st.uiValue, lo, hi);
+}
+inline float sliderVisualFraction(Setting& st) {
+	syncSliderVisual(st);
+	if (st.maxVal <= st.minVal) return 0.0f;
+	return std::clamp((st.uiValue - st.minVal) / (st.maxVal - st.minVal), 0.0f, 1.0f);
+}
+inline std::string sliderDisplayText(Setting& st) {
+	syncSliderVisual(st);
+	float v = (std::fabs(st.uiValue) < 0.0005f) ? 0.0f : st.uiValue;
+	char buf[32];
+	std::snprintf(buf, sizeof(buf), "%.2f", (double)v);
+	return buf;
+}
+
+// ----------------------------------------------------------------------------
+// 显示模式辅助：投影 / 纹理 / 像素斜面 / 设置井 / 搜索框 / 下拉框 / 滑条
+// ----------------------------------------------------------------------------
+inline void skinShadow(c_rect r, int rad, int blur, unsigned int col, float ease, unsigned int accent) {
+	GuiStyleMode m = curSkinMode();
+	if (m == GuiStyleMode::Minimal) return;
+	if (m == GuiStyleMode::Pixel) {
+		int off = std::max(3, blur / 5);
+		drawRoundRect(c_rect(r.l + off, r.t + off, r.width(), r.height()), 0, fade(CG_ARGB(150, 0, 0, 0), ease));
+		return;
+	}
+	if (m == GuiStyleMode::Neon) {
+		drawSoftShadow(r, rad, blur, fade(rgbaScaleAlpha(accent, 0.58f), ease));
+		drawSoftShadow(r, rad, std::max(2, blur / 2), fade(CG_ARGB(160, 0, 0, 0), ease));
+		return;
+	}
+	if (m == GuiStyleMode::Velvet) {
+		drawSoftShadow(r, rad, blur, col);
+		drawSoftShadow(r, rad, std::max(2, blur / 2), fade(rgbaScaleAlpha(accent, 0.22f), ease));
+		return;
+	}
+	drawSoftShadow(r, rad, blur, col);
+}
+
+inline void drawScanlines(c_rect r, float ease, float s, unsigned int color, int alpha) {
+	int step = std::max(3, P(s, 4));
+	int l = r.l + 2, w = std::max(0, r.width() - 4);
+	unsigned int col = fade(withAlpha(color, alpha), ease);
+	for (int y = r.t + 2; y < r.b - 1; y += step)
+		fillRect(c_rect(l, y, w, 1), col);
+}
+
+inline void drawPixelTexture(c_rect r, float ease, float s, unsigned int color, int alpha) {
+	int block = std::max(4, P(s, 8));
+	int step = block * 2;
+	int inset = std::max(4, P(s, 4));
+	unsigned int col = fade(withAlpha(color, alpha), ease);
+	for (int y = r.t + inset, row = 0; y + block <= r.b - inset; y += block, ++row) {
+		int x0 = r.l + inset + ((row & 1) ? block : 0);
+		for (int x = x0; x + block <= r.r - inset; x += step)
+			fillRect(c_rect(x, y, block, block), col);
+	}
+}
+
+// MC 像素风：方块填充 + 黑色粗描边 + 斜面高光 / 阴影
+inline void drawPixelFrame(c_rect r, float ease, float s, unsigned int fillTop, unsigned int fillBot, unsigned int accent, bool active) {
+	drawRoundRectGradient(r, 0, fade(fillTop, ease), fade(fillBot, ease), true);
+	int bw = std::max(2, P(s, 3));
+	drawRect(r, fade(CG_ARGB(242, 8, 8, 10), ease), bw);
+	int ix = r.l + bw, iy = r.t + bw, iw = r.width() - bw * 2, ih = r.height() - bw * 2;
+	if (iw > 4 && ih > 4) {
+		int th = std::max(1, P(s, 2));
+		unsigned int light = fade(CG_ARGB(118, 255, 255, 255), ease);
+		unsigned int dark = fade(CG_ARGB(118, 0, 0, 0), ease);
+		fillRect(c_rect(ix, iy, iw, th), light);
+		fillRect(c_rect(ix, iy, th, ih), light);
+		fillRect(c_rect(ix, iy + ih - th, iw, th), dark);
+		fillRect(c_rect(ix + iw - th, iy, th, ih), dark);
+		if (active) {
+			int inset = th + std::max(2, P(s, 3));
+			if (iw - inset * 2 > 2 && ih - inset * 2 > 2)
+				strokeRoundRect(c_rect(ix + inset, iy + inset, iw - inset * 2, ih - inset * 2), 0,
+					std::max(1.0f, s), fade(rgbaScaleAlpha(accent, 0.55f), ease));
+		}
+	}
+}
+
+inline void drawSettingWell(c_rect well, float s, float ease) {
+	GuiStyleMode m = curSkinMode();
+	unsigned int pt = skinPanelTint(ctx().style);
+	unsigned int accent = ctx().style.guiAccent;
+	int rad = R(s, 14);
+	if (m == GuiStyleMode::Pixel) {
+		drawPixelFrame(well, ease, s,
+			withAlpha(rgbaScaleRgb(pt, 0.88f), 236), withAlpha(rgbaScaleRgb(pt, 0.60f), 236), accent, false);
+		return;
+	}
+	if (m == GuiStyleMode::Minimal) {
+		drawRoundRect(well, rad, fade(withAlpha(rgbaScaleRgb(pt, 0.95f), 235), ease));
+		strokeRoundRect(well, rad, 1.0f, fade(CG_ARGB(46, 255, 255, 255), ease));
+		return;
+	}
+	if (m == GuiStyleMode::Neon) {
+		drawRoundRect(well, rad, fade(withAlpha(rgbaScaleRgb(pt, 0.9f), 232), ease));
+		strokeRoundRect(well, rad, std::max(1.0f, s), fade(rgbaScaleAlpha(accent, 0.48f), ease));
+		return;
+	}
+	if (m == GuiStyleMode::Frost) {
+		drawRoundRect(well, rad, fade(withAlpha(rgbaScaleRgb(pt, 0.88f), 130), ease));
+		strokeRoundRect(well, rad, 1.0f, fade(CG_ARGB(52, 40, 60, 95), ease));
+		return;
+	}
+	drawRoundRect(well, rad, fade(withAlpha(rgbaScaleRgb(pt, 0.9f), 118), ease));
+	strokeRoundRect(well, rad, m == GuiStyleMode::Velvet ? 1.6f : 1.0f,
+		fade(m == GuiStyleMode::Velvet ? rgbaScaleAlpha(accent, 0.42f) : CG_ARGB(24, 255, 255, 255), ease));
+}
+
+inline void drawSearchBoxChrome(c_rect sb, bool focus, bool hover, float ease, float s,
+	unsigned int accent, unsigned int accent2) {
+	(void)accent2;
+	GuiStyleMode m = curSkinMode();
+	unsigned int surf = skinSurfaceTint(ctx().style);
+	unsigned int pt = skinPanelTint(ctx().style);
+	int rad = R(s, 11);
+	if (m == GuiStyleMode::Pixel) {
+		drawPixelFrame(sb, ease, s,
+			withAlpha(rgbaScaleRgb(pt, 0.82f), 250), withAlpha(rgbaScaleRgb(pt, 0.58f), 250), accent, focus);
+		return;
+	}
+	if (m == GuiStyleMode::Minimal) {
+		drawRoundRect(sb, rad, fade(withAlpha(rgbaScaleRgb(pt, 1.15f), 238), ease));
+		strokeRoundRect(sb, rad, 1.0f, fade(focus ? accent : CG_ARGB(52, 255, 255, 255), ease));
+		return;
+	}
+	if (m == GuiStyleMode::Neon) {
+		drawRoundRect(sb, rad, fade(CG_ARGB(236, 4, 5, 12), ease));
+		strokeRoundRect(sb, rad, std::max(1.0f, s), fade(focus ? accent : rgbaScaleAlpha(accent, 0.45f), ease));
+		if (focus) drawSoftShadow(sb, rad, P(s, 10), fade(rgbaScaleAlpha(accent, 0.35f), ease));
+		return;
+	}
+	if (m == GuiStyleMode::Frost) {
+		drawRoundRect(sb, rad, fade(withAlpha(surf, 246), ease));
+		strokeRoundRect(sb, rad, 1.0f, fade(focus ? accent : CG_ARGB(78, 50, 70, 100), ease));
+		if (focus) strokeRoundRect(c_rect(sb.l - 2, sb.t - 2, sb.width() + 4, sb.height() + 4), R(s, 13), 1.0f, fade(rgbaScaleAlpha(accent, 0.35f), ease));
+		return;
+	}
+	drawRoundRectGradient(sb, rad,
+		fade(hover ? CG_ARGB(236, 24, 27, 40) : CG_ARGB(220, 15, 17, 27), ease),
+		fade(CG_ARGB(224, 9, 10, 17), ease), true);
+	strokeRoundRect(sb, rad, 1.0f,
+		fade(focus ? rgbaScaleAlpha(accent, 0.68f) : CG_ARGB(32, 255, 255, 255), ease));
+	if (focus) strokeRoundRect(c_rect(sb.l - 2, sb.t - 2, sb.width() + 4, sb.height() + 4), R(s, 13), 1.0f, fade(rgbaScaleAlpha(accent, 0.20f), ease));
+}
+
+inline void drawSelectBoxChrome(c_rect box, bool open, bool hover, float ease, float s, unsigned int accent) {
+	GuiStyleMode m = curSkinMode();
+	unsigned int surf = skinSurfaceTint(ctx().style);
+	int rad = R(s, 8);
+	if (m == GuiStyleMode::Pixel) {
+		unsigned int top = open ? rgbaLerp(withAlpha(rgbaScaleRgb(surf, 0.92f), 246), accent, 0.22f)
+			: withAlpha(rgbaScaleRgb(surf, 0.95f), 246);
+		unsigned int bot = open ? rgbaLerp(withAlpha(rgbaScaleRgb(surf, 0.62f), 246), accent, 0.12f)
+			: withAlpha(rgbaScaleRgb(surf, 0.65f), 246);
+		drawPixelFrame(box, ease, s, top, bot, accent, open);
+		return;
+	}
+	if (m == GuiStyleMode::Minimal) {
+		drawRoundRect(box, rad, fade(withAlpha(rgbaScaleRgb(surf, 0.95f), 235), ease));
+		strokeRoundRect(box, rad, 1.0f, fade(open ? accent : CG_ARGB(48, 255, 255, 255), ease));
+		return;
+	}
+	if (m == GuiStyleMode::Neon) {
+		drawRoundRect(box, rad, fade(CG_ARGB(240, 5, 6, 14), ease));
+		strokeRoundRect(box, rad, std::max(1.0f, s), fade(open ? accent : rgbaScaleAlpha(accent, 0.45f), ease));
+		if (open) drawSoftShadow(box, rad, P(s, 8), fade(rgbaScaleAlpha(accent, 0.30f), ease));
+		return;
+	}
+	if (m == GuiStyleMode::Frost) {
+		drawRoundRect(box, rad, fade(withAlpha(surf, 248), ease));
+		strokeRoundRect(box, rad, 1.0f, fade(open ? accent : CG_ARGB(72, 50, 70, 100), ease));
+		return;
+	}
+	drawRoundRectGradient(box, rad,
+		fade(open ? rgbaScaleAlpha(accent, 0.40f) : (hover ? CG_ARGB(26, 255, 255, 255) : CG_ARGB(15, 255, 255, 255)), ease),
+		fade(CG_ARGB(8, 255, 255, 255), ease), true);
+	strokeRoundRect(box, rad, m == GuiStyleMode::Velvet ? 1.6f : 1.0f,
+		fade(open ? rgbaScaleAlpha(accent, 0.55f)
+			: (m == GuiStyleMode::Velvet ? rgbaScaleAlpha(accent, 0.32f) : CG_ARGB(28, 255, 255, 255)), ease));
+}
+
+inline void drawSliderVisual(c_rect track, float frac, unsigned int accent, unsigned int accent2,
+	float ease, float s, bool compact) {
+	GuiStyleMode m = curSkinMode();
+	int trackH = track.height();
+	int fillW = (int)((float)track.width() * frac + 0.5f);
+	int knobR = compact ? P(s, 4) : P(s, 5);
+	int knobCX = track.l + (int)((float)(track.width() - 1) * frac + 0.5f);
+	int midY = track.t + trackH / 2;
+
+	if (m == GuiStyleMode::Pixel) {
+		int bw = std::max(2, P(s, 2));
+		drawRect(track, fade(CG_ARGB(242, 6, 6, 8), ease), bw);
+		c_rect inner(track.l + bw, track.t + bw, track.width() - bw * 2, trackH - bw * 2);
+		if (inner.width() > 0 && inner.height() > 0)
+			fillRect(inner, fade(CG_ARGB(238, 30, 32, 40), ease));
+		if (fillW > bw * 2 && inner.width() > 0 && inner.height() > 0) {
+			c_rect fill(inner.l, inner.t, std::min(inner.width(), std::max(0, fillW - bw)), inner.height());
+			fillRect(fill, fade(accent, ease));
+			int th = std::max(1, P(s, 1));
+			fillRect(c_rect(fill.l, fill.t, fill.width(), th), fade(CG_ARGB(110, 255, 255, 255), ease));
+			fillRect(c_rect(fill.l, fill.b - th + 1, fill.width(), th), fade(CG_ARGB(110, 0, 0, 0), ease));
+		}
+		int kr = knobR + P(s, 2);
+		c_rect knob(knobCX - kr, midY - kr, kr * 2, kr * 2);
+		drawRoundRect(knob, 0, fade(CG_RGB(232, 232, 224), ease));
+		drawRect(knob, fade(CG_ARGB(246, 8, 8, 10), ease), bw);
+		int th = std::max(1, P(s, 1));
+		int in = bw + P(s, 1);
+		fillRect(c_rect(knob.l + in, knob.t + in, std::max(0, knob.width() - in * 2), th), fade(CG_ARGB(200, 255, 255, 255), ease));
+		fillRect(c_rect(knob.l + in, knob.t + in, th, std::max(0, knob.height() - in * 2)), fade(CG_ARGB(200, 255, 255, 255), ease));
+		fillRect(c_rect(knob.l + in, knob.b - in - th + 1, std::max(0, knob.width() - in * 2), th), fade(CG_ARGB(150, 0, 0, 0), ease));
+		fillRect(c_rect(knob.r - in - th + 1, knob.t + in, th, std::max(0, knob.height() - in * 2)), fade(CG_ARGB(150, 0, 0, 0), ease));
+		int cs = std::max(2, P(s, 3));
+		fillRect(c_rect(knobCX - cs / 2, midY - cs / 2, cs, cs), fade(accent, ease));
+		return;
+	}
+	if (m == GuiStyleMode::Minimal) {
+		drawRoundRect(track, 0, fade(CG_ARGB(86, 255, 255, 255), ease));
+		if (fillW > 0) drawRoundRect(c_rect(track.l, track.t, fillW, trackH), 0, fade(accent, ease));
+		int kr = compact ? P(s, 3) : P(s, 4);
+		int kh = kr * 2 + P(s, 4);
+		c_rect knob(knobCX - kr, midY - kh / 2, kr * 2, kh);
+		drawRoundRect(knob, 0, fade(accent, ease));
+		return;
+	}
+	if (m == GuiStyleMode::Neon) {
+		drawRoundRect(track, trackH / 2, fade(CG_ARGB(236, 4, 5, 12), ease));
+		strokeRoundRect(track, trackH / 2, 1.0f, fade(rgbaScaleAlpha(accent, 0.42f), ease));
+		if (fillW > 1) {
+			c_rect fill(track.l, track.t, fillW, trackH);
+			drawSoftShadow(fill, trackH / 2, P(s, 8), fade(rgbaScaleAlpha(accent, 0.46f), ease));
+			drawRoundRectGradient(fill, trackH / 2, fade(CG_RGB(255, 255, 255), ease * 0.9f), fade(accent2, ease), false);
+		}
+		c_rect knob(knobCX - knobR, midY - knobR, knobR * 2, knobR * 2);
+		drawSoftShadow(knob, knobR, P(s, 7), fade(rgbaScaleAlpha(accent, 0.65f), ease));
+		drawRoundRect(knob, knobR, fade(CG_RGB(255, 255, 255), ease));
+		return;
+	}
+	if (m == GuiStyleMode::Frost) {
+		drawRoundRect(track, trackH / 2, fade(CG_ARGB(60, 40, 60, 95), ease));
+		if (fillW > trackH) {
+			drawRoundRectGradient(c_rect(track.l, track.t, fillW, trackH), trackH / 2,
+				fade(rgbaLerp(accent, CG_RGB(255, 255, 255), 0.20f), ease), fade(accent2, ease), false);
+		}
+		c_rect knob(knobCX - knobR, midY - knobR, knobR * 2, knobR * 2);
+		drawSoftShadow(knob, knobR, P(s, 6), fade(CG_ARGB(65, 30, 50, 80), ease));
+		drawRoundRect(knob, knobR, fade(CG_RGB(255, 255, 255), ease));
+		strokeRoundRect(knob, knobR, 1.5f, fade(accent, ease));
+		return;
+	}
+	// 流光 / 丝绒：渐变滑条
+	drawRoundRect(track, trackH / 2, fade(CG_ARGB(150, 255, 255, 255), ease));
+	if (fillW > trackH) {
+		drawRoundRectGradient(c_rect(track.l, track.t, fillW, trackH), trackH / 2,
+			fade(rgbaLerp(accent, CG_RGB(255, 255, 255), 0.18f), ease), fade(accent2, ease), false);
+	}
+	c_rect knob(knobCX - knobR, midY - knobR, knobR * 2, knobR * 2);
+	drawRoundRect(knob, knobR, fade(CG_RGB(255, 255, 255), ease));
+	strokeRoundRect(knob, knobR, m == GuiStyleMode::Velvet ? 1.6f : 1.0f, fade(rgbaScaleAlpha(accent, 0.6f), ease));
 }
 
 // ----------------------------------------------------------------------------
@@ -144,6 +494,73 @@ void drawActivityRing(c_rect rc, float ratio, unsigned int accent, float alpha, 
 
 void drawSwitch(c_rect r, float frac, unsigned int accent, float alpha) {
 	float e = easeOutCubic(std::clamp(frac, 0.0f, 1.0f));
+	GuiStyleMode m = curSkinMode();
+	if (m == GuiStyleMode::Pixel) {
+		int bw = 2;
+		drawRect(r, fade(CG_ARGB(244, 8, 8, 10), alpha), bw);
+		c_rect inner(r.l + bw, r.t + bw, r.width() - bw * 2, r.height() - bw * 2);
+		unsigned int bg = e > 0.05f ? rgbaLerp(rgbaScaleRgb(accent, 0.55f), accent, e) : CG_RGB(46, 48, 56);
+		if (inner.width() > 0 && inner.height() > 0) {
+			drawRoundRect(inner, 0, fade(bg, alpha));
+			int th = std::max(1, inner.height() / 6);
+			fillRect(c_rect(inner.l, inner.t, inner.width(), th), fade(CG_ARGB(95, 0, 0, 0), alpha));
+			fillRect(c_rect(inner.l, inner.t, th, inner.height()), fade(CG_ARGB(95, 0, 0, 0), alpha));
+			fillRect(c_rect(inner.l, inner.b - th + 1, inner.width(), th), fade(CG_ARGB(85, 255, 255, 255), alpha));
+		}
+		int knob = r.height() - 4;
+		int x = r.l + 2 + (int)((float)(r.width() - knob - 4) * e + 0.5f);
+		c_rect kr(x, r.t + 2, knob, knob);
+		drawRoundRect(kr, 0, fade(CG_RGB(232, 232, 224), alpha));
+		drawRect(kr, fade(CG_ARGB(246, 8, 8, 10), alpha), bw);
+		int th = std::max(1, knob / 6);
+		fillRect(c_rect(kr.l + bw, kr.t + bw, knob - bw * 2, th), fade(CG_ARGB(190, 255, 255, 255), alpha));
+		fillRect(c_rect(kr.l + bw, kr.t + bw, th, knob - bw * 2), fade(CG_ARGB(190, 255, 255, 255), alpha));
+		fillRect(c_rect(kr.l + bw, kr.b - bw - th + 1, knob - bw * 2, th), fade(CG_ARGB(140, 0, 0, 0), alpha));
+		return;
+	}
+	if (m == GuiStyleMode::Minimal) {
+		drawRoundRect(r, 0, fade(CG_ARGB(72, 255, 255, 255), alpha));
+		if (e > 0.01f) drawRoundRect(r, 0, fade(rgbaScaleAlpha(accent, 0.88f), alpha * e));
+		strokeRoundRect(r, 0, 1.0f, fade(CG_ARGB(96, 255, 255, 255), alpha));
+		int knob = r.height() - 4;
+		int x = r.l + 2 + (int)((float)(r.width() - knob - 4) * e + 0.5f);
+		c_rect kr(x, r.t + 2, knob, knob);
+		drawRoundRect(kr, 0, fade(e > 0.5f ? CG_RGB(248, 248, 250) : CG_RGB(190, 192, 200), alpha));
+		return;
+	}
+	if (m == GuiStyleMode::Neon) {
+		int rad = R(1.0f, 6.0f);
+		drawRoundRect(r, rad, fade(CG_ARGB(238, 4, 5, 12), alpha));
+		strokeRoundRect(r, rad, std::max(1.0f, r.height() * 0.05f), fade(rgbaScaleAlpha(accent, e > 0.05f ? 0.95f : 0.40f), alpha));
+		if (e > 0.01f) {
+			drawSoftShadow(r, rad, std::max(4, r.height() / 2), fade(rgbaScaleAlpha(accent, 0.45f * e), alpha));
+			drawRoundRectGradient(r, rad,
+				fade(CG_RGB(255, 255, 255), alpha * e * 0.85f), fade(accent, alpha * e), true);
+		}
+		int knob = r.height() - 6;
+		int x = r.l + 3 + (int)((float)(r.width() - knob - 6) * e + 0.5f);
+		c_rect kr(x, r.t + 3, knob, knob);
+		drawRoundRect(kr, rad, fade(CG_RGB(255, 255, 255), alpha));
+		return;
+	}
+	if (m == GuiStyleMode::Frost) {
+		int rad = r.height() / 2;
+		drawRoundRect(r, rad, fade(CG_ARGB(72, 40, 60, 95), alpha));
+		if (e > 0.01f) {
+			drawRoundRectGradient(r, rad,
+				fade(rgbaLerp(accent, CG_RGB(255, 255, 255), 0.14f), alpha * e),
+				fade(accent, alpha * e), true);
+		}
+		strokeRoundRect(r, rad, 1.0f, fade(e > 0.05f ? rgbaScaleAlpha(accent, 0.55f) : CG_ARGB(80, 50, 70, 100), alpha));
+		int knob = r.height() - 6;
+		int x = r.l + 3 + (int)((float)(r.width() - knob - 6) * e + 0.5f);
+		c_rect kr(x, r.t + 3, knob, knob);
+		drawSoftShadow(kr, knob / 2, P(1.0f, 4), fade(CG_ARGB(55, 30, 50, 80), alpha));
+		drawRoundRect(kr, knob / 2, fade(CG_RGB(255, 255, 255), alpha));
+		strokeRoundRect(kr, knob / 2, 1.0f, fade(rgbaScaleAlpha(accent, 0.55f), alpha));
+		return;
+	}
+	// 流光 / 丝绒：胶囊开关
 	int rad = r.height() / 2;
 	drawRoundRect(r, rad, fade(CG_ARGB(26, 255, 255, 255), alpha));
 	if (e > 0.01f) {
@@ -151,7 +568,8 @@ void drawSwitch(c_rect r, float frac, unsigned int accent, float alpha) {
 			fade(rgbaLerp(accent, CG_RGB(255, 255, 255), 0.14f), alpha * e),
 			fade(accent, alpha * e), true);
 	}
-	strokeRoundRect(r, rad, 1.0f, fade(CG_ARGB(36, 255, 255, 255), alpha));
+	strokeRoundRect(r, rad, m == GuiStyleMode::Velvet ? 1.6f : 1.0f,
+		fade(m == GuiStyleMode::Velvet ? rgbaScaleAlpha(accent, 0.55f) : CG_ARGB(36, 255, 255, 255), alpha));
 	int knob = r.height() - 6;
 	int x = r.l + 3 + (int)((float)(r.width() - knob - 6) * e + 0.5f);
 	c_rect kr(x, r.t + 3, knob, knob);
@@ -159,13 +577,60 @@ void drawSwitch(c_rect r, float frac, unsigned int accent, float alpha) {
 	strokeRoundRect(kr, knob / 2, 1.0f, fade(CG_ARGB(60, 255, 255, 255), alpha));
 }
 
-void drawKeycap(c_rect r, const std::string& text, float s, float alpha) {
-	int rad = P(s, 5);
+void drawLogoBg(c_rect r, float s, float ease, unsigned int accent, unsigned int accent2, float baseRad) {
+	GuiStyleMode m = curSkinMode();
+	int rad = R(s, baseRad);
+	if (m == GuiStyleMode::Pixel) {
+		drawPixelFrame(r, ease, s,
+			rgbaLerp(accent, CG_RGB(255, 255, 255), 0.18f), rgbaScaleRgb(accent, 0.58f), accent, false);
+		return;
+	}
+	if (m == GuiStyleMode::Minimal) {
+		drawRoundRect(r, rad, fade(CG_ARGB(22, 255, 255, 255), ease));
+		strokeRoundRect(r, rad, 1.5f, fade(accent, ease));
+		return;
+	}
+	if (m == GuiStyleMode::Neon) {
+		drawRoundRect(r, rad, fade(CG_ARGB(242, 6, 8, 18), ease));
+		strokeRoundRect(r, rad, std::max(1.0f, s), fade(accent, ease));
+		drawSoftShadow(r, rad, P(s, 10), fade(rgbaScaleAlpha(accent, 0.45f), ease));
+		return;
+	}
 	drawRoundRectGradient(r, rad,
-		fade(CG_ARGB(28, 255, 255, 255), alpha),
-		fade(CG_ARGB(10, 255, 255, 255), alpha), true);
-	strokeRoundRect(r, rad, 1.0f, fade(CG_ARGB(34, 255, 255, 255), alpha));
-	drawText(r, text, fade(CG_RGB(214, 218, 232), alpha), ALIGN_HCENTER | ALIGN_VCENTER,
+		fade(rgbaLerp(accent, CG_RGB(255, 255, 255), 0.16f), ease), fade(accent2, ease), true);
+	strokeRoundRect(r, rad, m == GuiStyleMode::Velvet ? 2.0f : 1.0f,
+		fade(m == GuiStyleMode::Velvet ? rgbaScaleAlpha(accent, 0.65f) : CG_ARGB(70, 255, 255, 255), ease));
+	if (m == GuiStyleMode::Velvet && r.width() > 8 && r.height() > 8) {
+		strokeRoundRect(c_rect(r.l + 3, r.t + 3, r.width() - 6, r.height() - 6), rad, 1.0f,
+			fade(CG_ARGB(60, 255, 255, 255), ease));
+	}
+}
+
+void drawKeycap(c_rect r, const std::string& text, float s, float alpha) {
+	GuiStyleMode m = curSkinMode();
+	int rad = R(s, 5.0f);
+	unsigned int accent = ctx().style.guiAccent;
+	if (m == GuiStyleMode::Pixel) {
+		drawPixelFrame(r, alpha, s, CG_ARGB(245, 48, 50, 60), CG_ARGB(245, 30, 32, 40), accent, false);
+	} else if (m == GuiStyleMode::Minimal) {
+		drawRoundRect(r, rad, fade(CG_ARGB(26, 255, 255, 255), alpha));
+		strokeRoundRect(r, rad, 1.0f, fade(CG_ARGB(64, 255, 255, 255), alpha));
+	} else if (m == GuiStyleMode::Neon) {
+		drawRoundRect(r, rad, fade(CG_ARGB(238, 4, 5, 12), alpha));
+		strokeRoundRect(r, rad, 1.0f, fade(rgbaScaleAlpha(accent, 0.55f), alpha));
+	} else if (m == GuiStyleMode::Frost) {
+		drawRoundRectGradient(r, rad, fade(CG_RGB(255, 255, 255), alpha), fade(CG_RGB(228, 236, 247), alpha), true);
+		strokeRoundRect(r, rad, 1.0f, fade(CG_ARGB(96, 50, 70, 100), alpha));
+	} else {
+		drawRoundRectGradient(r, rad,
+			fade(CG_ARGB(28, 255, 255, 255), alpha),
+			fade(CG_ARGB(10, 255, 255, 255), alpha), true);
+		strokeRoundRect(r, rad, m == GuiStyleMode::Velvet ? 1.5f : 1.0f,
+			fade(m == GuiStyleMode::Velvet ? rgbaScaleAlpha(accent, 0.45f) : CG_ARGB(34, 255, 255, 255), alpha));
+	}
+	unsigned int keyText = uiText();
+	if (m != GuiStyleMode::Frost && m != GuiStyleMode::Pixel) keyText = CG_RGB(214, 218, 232);
+	drawText(r, text, fade(keyText, alpha), ALIGN_HCENTER | ALIGN_VCENTER,
 		std::max(7, P(s, 8.5f)), 600);
 }
 
@@ -181,9 +646,9 @@ void drawEmptyState(const GuiLayout& L, float s, float ease, unsigned int accent
 	strokeRoundRect(orbRc, P(s, 17), 1.0f, fade(rgbaScaleAlpha(accent, 0.28f), ease));
 	drawSearchGlyph(cx, cy, P(s, 8), accent, ease * 0.9f);
 	drawText(c_rect(cx - P(s, 180), cy + P(s, 36), P(s, 360), P(s, 20)),
-		title, fade(kText, ease), ALIGN_HCENTER | ALIGN_VCENTER, std::max(9, P(s, 11.5f)), 600);
+		title, fade(uiText(), ease), ALIGN_HCENTER | ALIGN_VCENTER, std::max(9, P(s, 11.5f)), 600);
 	drawText(c_rect(cx - P(s, 180), cy + P(s, 56), P(s, 360), P(s, 18)),
-		sub, fade(kSub, ease), ALIGN_HCENTER | ALIGN_VCENTER, std::max(8, P(s, 9.5f)));
+		sub, fade(uiSub(), ease), ALIGN_HCENTER | ALIGN_VCENTER, std::max(8, P(s, 9.5f)));
 }
 
 } // anonymous namespace
@@ -214,7 +679,7 @@ GuiLayout computeLayout() {
 	y = std::clamp(y, -h + P(s, 60), c.h - P(s, 60));
 
 	L.panel.set(x, y, w, h);
-	L.radius = (float)P(s, 26);
+	L.radius = (float)R(s, 26);
 
 	int sideW = P(s, 224);
 	if (sideW > w * 38 / 100) sideW = w * 38 / 100;
@@ -239,7 +704,7 @@ GuiLayout computeLayout() {
 	L.navTop = y + P(s, 118);
 	L.navItemH = P(s, 44);
 	L.navGap = P(s, 5);
-	int footCardH = P(s, 58);
+	int footCardH = P(s, 40);
 	int footCardY = y + h - P(s, 18) - footCardH;
 	L.navClip.set(L.navX, L.navTop, L.navW + P(s, 6),
 		std::max(P(s, 36), footCardY - P(s, 14) - L.navTop));
@@ -309,21 +774,41 @@ void renderPageTabs(Feature* f, int x, int y, int w, const ThemeColor& tc, float
 	int barW = (int)pages.size() * tabW + (int)(pages.size() - 1) * gap + pad * 2;
 	if (barW > w) barW = w;
 	c_rect bar(x, y, barW, tabH + pad * 2);
-	drawRoundRect(bar, P(s, 9), CG_ARGB(72, 3, 4, 8));
-	strokeRoundRect(bar, P(s, 9), 1.0f, CG_ARGB(22, 255, 255, 255));
+	GuiStyleMode pm = curSkinMode();
+	int barRad = R(s, 9);
+	if (pm == GuiStyleMode::Pixel) {
+		drawRoundRect(bar, 0, CG_ARGB(244, 30, 32, 40));
+		drawRect(bar, CG_ARGB(242, 8, 8, 10), std::max(2, P(s, 2)));
+	} else if (pm == GuiStyleMode::Frost) {
+		drawRoundRect(bar, barRad, CG_ARGB(36, 40, 60, 95));
+		strokeRoundRect(bar, barRad, 1.0f, CG_ARGB(60, 50, 70, 100));
+	} else {
+		drawRoundRect(bar, barRad, pm == GuiStyleMode::Neon ? CG_ARGB(220, 4, 5, 12) : CG_ARGB(72, 3, 4, 8));
+		strokeRoundRect(bar, barRad, 1.0f, pm == GuiStyleMode::Neon ? rgbaScaleAlpha(tc.accent, 0.45f) : CG_ARGB(22, 255, 255, 255));
+	}
 	for (size_t i = 0; i < pages.size(); ++i) {
 		c_rect tab(x + pad + (int)i * (tabW + gap), y + pad, tabW, tabH);
 		if (tab.r > bar.r - pad) break;
 		bool selected = (pages[i] == f->currentPage);
+		int tabRad = R(s, 7);
 		if (selected) {
-			drawRoundRectGradient(tab, P(s, 7),
-				fade(rgbaLerp(tc.accent, CG_RGB(255, 255, 255), 0.18f), 0.9f),
-				fade(tc.accent, 0.9f), true);
-			strokeRoundRect(tab, P(s, 7), 1.0f, CG_ARGB(60, 255, 255, 255));
+			if (pm == GuiStyleMode::Pixel) {
+				drawPixelFrame(tab, 0.9f, s,
+					rgbaLerp(tc.accent, CG_RGB(255, 255, 255), 0.18f), rgbaScaleRgb(tc.accent, 0.62f), tc.accent, false);
+			} else if (pm == GuiStyleMode::Minimal) {
+				drawRoundRect(tab, tabRad, fade(rgbaScaleAlpha(tc.accent, 0.28f), 0.9f));
+				strokeRoundRect(tab, tabRad, 1.0f, fade(tc.accent, 0.9f));
+			} else {
+				drawRoundRectGradient(tab, tabRad,
+					fade(rgbaLerp(tc.accent, CG_RGB(255, 255, 255), 0.18f), 0.9f),
+					fade(tc.accent, 0.9f), true);
+				strokeRoundRect(tab, tabRad, pm == GuiStyleMode::Velvet ? 1.6f : 1.0f,
+					fade(CG_ARGB(60, 255, 255, 255), 0.9f));
+			}
 		}
+		unsigned int tabText = selected ? onAccentText(tc.accent) : uiSub();
 		drawText(c_rect(tab.l + 3, tab.t, tab.width() - 6, tab.height()), pages[i],
-			selected ? CG_RGB(255, 255, 255) : tc.sub,
-			ALIGN_HCENTER | ALIGN_VCENTER, std::max(8, P(s, 9.5f)), selected ? 600 : 400);
+			tabText, ALIGN_HCENTER | ALIGN_VCENTER, std::max(8, P(s, 9.5f)), selected ? 600 : 400);
 		addHit(GuiContext::Hit::PageSelect, tab, f, nullptr, 1, 0, pages[i]);
 	}
 }
@@ -372,44 +857,93 @@ int renderFeatureRow(Feature* f, int x, int y, int w, int indent,
 	bool hover = row.contains(c.mouseX, c.mouseY) && c.clipRect.contains(c.mouseX, c.mouseY);
 	bool enabled = f->enabled.load();
 	unsigned int accent = accentForName(f->name);
-	unsigned int themeAccent2 = rgbaLerp(tc.accent, CG_RGB(80, 170, 255), 0.42f);
+	unsigned int themeAccent2 = skinAccent2(tc.accent, c.style);
 	float ease = c.guiAnim > 0.001f ? easeOutCubic(c.guiAnim) : 1.0f;
 	if (hover) c.hoveredDesc = f->desc.empty() ? "点击开关启用模块" : f->desc;
 
-	// 卡片底（启用时带一层同色薄雾）
-	unsigned int topCol = enabled
-		? rgbaLerp(CG_ARGB(224, 40, 42, 60), accent, 0.10f)
-		: CG_ARGB(220, 37, 39, 54);
-	unsigned int botCol = enabled
-		? rgbaLerp(CG_ARGB(232, 25, 27, 38), accent, 0.04f)
-		: CG_ARGB(228, 23, 25, 35);
-	if (hover) {
-		topCol = rgbaLerp(topCol, CG_ARGB(244, 70, 73, 98), 0.24f);
-		botCol = rgbaLerp(botCol, CG_ARGB(244, 46, 49, 66), 0.16f);
+	// 卡片底（跟随显示模式：MC 像素方块 / 极简平面 / 霓虹描边 / 霜白浅色 ...）
+	unsigned int surf = skinSurfaceTint(c.style);
+	int rowRad = R(s, 16);
+	GuiStyleMode rowMode = curSkinMode();
+	if (rowMode == GuiStyleMode::Pixel) {
+		unsigned int top = enabled ? rgbaLerp(withAlpha(rgbaScaleRgb(surf, 1.08f), 246), accent, 0.10f)
+			: withAlpha(rgbaScaleRgb(surf, 1.08f), 246);
+		unsigned int bot = enabled ? rgbaLerp(withAlpha(rgbaScaleRgb(surf, 0.62f), 246), accent, 0.04f)
+			: withAlpha(rgbaScaleRgb(surf, 0.62f), 246);
+		if (hover) {
+			top = rgbaLerp(top, CG_RGB(255, 255, 255), 0.12f);
+			bot = rgbaLerp(bot, CG_RGB(255, 255, 255), 0.07f);
+		}
+		drawPixelFrame(row, ease, s, top, bot, accent, enabled);
+	} else if (rowMode == GuiStyleMode::Minimal) {
+		unsigned int fill = enabled ? rgbaLerp(withAlpha(rgbaScaleRgb(surf, 0.86f), 235), accent, 0.08f)
+			: withAlpha(rgbaScaleRgb(surf, 0.86f), 235);
+		if (hover) fill = rgbaLerp(fill, CG_RGB(255, 255, 255), 0.06f);
+		drawRoundRect(row, rowRad, fade(fill, ease));
+		strokeRoundRect(row, rowRad, 1.0f,
+			fade(enabled ? rgbaScaleAlpha(accent, 0.58f) : CG_ARGB(40, 255, 255, 255), ease));
+	} else {
+		unsigned int topBase = withAlpha(surf, rowMode == GuiStyleMode::Neon ? 235 : 220);
+		unsigned int botBase = withAlpha(rgbaScaleRgb(surf, 0.68f), rowMode == GuiStyleMode::Neon ? 242 : 228);
+		unsigned int topCol = enabled ? rgbaLerp(topBase, accent, 0.10f) : topBase;
+		unsigned int botCol = enabled ? rgbaLerp(botBase, accent, 0.04f) : botBase;
+		if (hover) {
+			topCol = rgbaLerp(topCol, withAlpha(rgbaScaleRgb(surf, 1.55f), 244), 0.24f);
+			botCol = rgbaLerp(botCol, withAlpha(rgbaScaleRgb(surf, 1.25f), 244), 0.16f);
+		}
+		if (rowMode == GuiStyleMode::Neon && enabled)
+			drawSoftShadow(row, rowRad, P(s, 12), fade(rgbaScaleAlpha(accent, 0.32f), ease));
+		drawRoundRectGradient(row, rowRad, fade(topCol, ease), fade(botCol, ease), true);
+		fillRect(c_rect(row.l + rowRad, row.t + 1, std::max(0, row.width() - rowRad * 2), 1),
+			fade(CG_ARGB(rowMode == GuiStyleMode::Frost ? 110 : 20, 255, 255, 255), ease));
+		unsigned int borderCol = enabled
+			? rgbaScaleAlpha(accent, rowMode == GuiStyleMode::Neon ? 0.85f : (rowMode == GuiStyleMode::Velvet ? 0.42f : 0.24f))
+			: (rowMode == GuiStyleMode::Frost ? CG_ARGB(70, 50, 70, 100)
+				: (rowMode == GuiStyleMode::Neon ? rgbaScaleAlpha(accent, 0.32f) : CG_ARGB(30, 255, 255, 255)));
+		strokeRoundRect(row, rowRad, rowMode == GuiStyleMode::Neon ? 1.8f : (rowMode == GuiStyleMode::Velvet ? 1.5f : 1.0f),
+			fade(borderCol, ease));
 	}
-	int rowRad = P(s, 16);
-	drawRoundRectGradient(row, rowRad, fade(topCol, ease), fade(botCol, ease), true);
-	fillRect(c_rect(row.l + rowRad, row.t + 1, std::max(0, row.width() - rowRad * 2), 1),
-		fade(CG_ARGB(20, 255, 255, 255), ease));
-	strokeRoundRect(row, rowRad, 1.0f,
-		fade(enabled ? rgbaScaleAlpha(accent, 0.24f) : CG_ARGB(30, 255, 255, 255), ease));
 
 	// 启用状态左侧光条
 	if (enabled) {
-		c_rect bar(row.l, row.t + P(s, 14), P(s, 2), row.height() - P(s, 28));
-		drawRoundRect(bar, P(s, 1), fade(accent, ease * 0.95f));
-		drawRoundRect(inflateRect(bar, P(s, 1)), P(s, 2), fade(accent, ease * 0.10f));
+		if (rowMode == GuiStyleMode::Pixel) {
+			c_rect bar(row.l + P(s, 3), row.t + P(s, 7), P(s, 4), row.height() - P(s, 14));
+			fillRect(bar, fade(accent, ease));
+			drawRect(bar, fade(CG_ARGB(220, 8, 8, 10), ease), std::max(1, P(s, 1)));
+		} else if (rowMode == GuiStyleMode::Minimal) {
+			fillRect(c_rect(row.l + 1, row.t + P(s, 4), P(s, 2), row.height() - P(s, 8)),
+				fade(accent, ease));
+		} else {
+			c_rect bar(row.l, row.t + P(s, 14), P(s, 2), row.height() - P(s, 28));
+			drawRoundRect(bar, R(s, 1), fade(accent, ease * 0.95f));
+			if (rowMode != GuiStyleMode::Frost)
+				drawRoundRect(inflateRect(bar, P(s, 1)), R(s, 2), fade(accent, ease * 0.10f));
+		}
 	}
 
 	// 图标块
 	int iconSize = P(s, 38);
 	c_rect icon(row.l + P(s, 12), row.t + (row.height() - iconSize) / 2, iconSize, iconSize);
-	drawRoundRectGradient(icon, P(s, 12),
-		fade(rgbaScaleAlpha(accent, enabled ? 0.30f : 0.17f), ease),
-		fade(rgbaScaleAlpha(accent, enabled ? 0.13f : 0.08f), ease), true);
-	strokeRoundRect(icon, P(s, 12), 1.0f, fade(rgbaScaleAlpha(accent, enabled ? 0.34f : 0.20f), ease));
+	if (rowMode == GuiStyleMode::Pixel) {
+		drawPixelFrame(icon, ease, s,
+			rgbaLerp(withAlpha(rgbaScaleRgb(surf, 1.0f), 245), accent, enabled ? 0.30f : 0.16f),
+			rgbaLerp(withAlpha(rgbaScaleRgb(surf, 0.60f), 245), accent, enabled ? 0.16f : 0.08f),
+			accent, false);
+	} else if (rowMode == GuiStyleMode::Minimal) {
+		drawRoundRect(icon, R(s, 12), fade(enabled ? rgbaScaleAlpha(accent, 0.22f) : CG_ARGB(18, 255, 255, 255), ease));
+		strokeRoundRect(icon, R(s, 12), 1.0f, fade(enabled ? rgbaScaleAlpha(accent, 0.68f) : CG_ARGB(40, 255, 255, 255), ease));
+	} else {
+		drawRoundRectGradient(icon, R(s, 12),
+			fade(rgbaScaleAlpha(accent, enabled ? 0.30f : 0.17f), ease),
+			fade(rgbaScaleAlpha(accent, enabled ? 0.13f : 0.08f), ease), true);
+		strokeRoundRect(icon, R(s, 12), rowMode == GuiStyleMode::Neon ? 1.6f : 1.0f,
+			fade(rgbaScaleAlpha(accent, enabled ? (rowMode == GuiStyleMode::Neon ? 0.90f : 0.34f) : 0.20f), ease));
+		if (rowMode == GuiStyleMode::Neon && enabled)
+			drawSoftShadow(icon, R(s, 12), P(s, 8), fade(rgbaScaleAlpha(accent, 0.35f), ease));
+	}
 	std::string glyph = glyphOf(f->name);
-	drawText(icon, glyph, fade(accent, ease), ALIGN_HCENTER | ALIGN_VCENTER,
+	drawText(icon, glyph, fade(rowMode == GuiStyleMode::Frost ? accentInk(accent) : accent, ease),
+		ALIGN_HCENTER | ALIGN_VCENTER,
 		glyph.size() > 2 ? std::max(8, P(s, 9.5f)) : std::max(9, P(s, 13)), 700);
 
 	// 右侧控件
@@ -432,27 +966,38 @@ int renderFeatureRow(Feature* f, int x, int y, int w, int indent,
 	right = sw.l - P(s, 9);
 	c_rect chip(right - P(s, 30) + 1, row.t + (row.height() - P(s, 18)) / 2, P(s, 30), P(s, 18));
 
-	drawRoundRect(chip, P(s, 6), fade(enabled ? rgbaScaleAlpha(accent, 0.16f)
-		: CG_ARGB(12, 255, 255, 255), ease));
+	if (rowMode == GuiStyleMode::Pixel) {
+		drawPixelFrame(chip, ease, s,
+			enabled ? rgbaLerp(withAlpha(rgbaScaleRgb(surf, 1.0f), 245), accent, 0.24f) : withAlpha(rgbaScaleRgb(surf, 0.8f), 245),
+			enabled ? rgbaLerp(withAlpha(rgbaScaleRgb(surf, 0.60f), 245), accent, 0.14f) : withAlpha(rgbaScaleRgb(surf, 0.56f), 245),
+			accent, false);
+	} else {
+		drawRoundRect(chip, R(s, 6), fade(enabled ? rgbaScaleAlpha(accent, rowMode == GuiStyleMode::Minimal ? 0.26f : 0.16f)
+			: (rowMode == GuiStyleMode::Frost ? CG_ARGB(30, 40, 60, 95) : CG_ARGB(12, 255, 255, 255)), ease));
+		if (rowMode == GuiStyleMode::Frost && enabled)
+			strokeRoundRect(chip, R(s, 6), 1.0f, fade(rgbaScaleAlpha(accent, 0.55f), ease));
+	}
 	drawText(chip, enabled ? "ON" : "OFF",
-		fade(enabled ? accent : kFaint, ease),
+		fade(enabled ? (rowMode == GuiStyleMode::Frost ? accentInk(accent) : accent) : uiFaint(), ease),
 		ALIGN_HCENTER | ALIGN_VCENTER, std::max(6, P(s, 7.5f)), 700);
-	if (enabled) {
-		drawRoundRect(inflateRect(sw, P(s, 3)), (sw.height() + P(s, 6)) / 2,
+	if (enabled && rowMode == GuiStyleMode::Neon) {
+		drawSoftShadow(sw, R(s, 6), P(s, 10), fade(rgbaScaleAlpha(accent, 0.42f), ease));
+	} else if (enabled && rowMode != GuiStyleMode::Minimal && rowMode != GuiStyleMode::Pixel && rowMode != GuiStyleMode::Frost) {
+		drawRoundRect(inflateRect(sw, P(s, 3)), R(s, 11),
 			fade(rgbaScaleAlpha(accent, 0.11f), ease));
 	}
 	drawSwitch(sw, f->toggleAnim, accent, ease);
 	if (hasSettings) drawChevron((chev.l + chev.r) / 2, (chev.t + chev.b) / 2,
-		P(s, 4), f->expandAnim > 0.5f, kFaint, ease);
+		P(s, 4), f->expandAnim > 0.5f, uiFaint(), ease);
 
 	// 名称 / 描述
 	int textX = icon.r + P(s, 12);
 	int textW = std::max(P(s, 30), chip.l - textX - P(s, 10));
 	drawText(c_rect(textX, row.t + P(s, 9), textW, P(s, 22)), f->name,
-		fade(kText, ease), ALIGN_LEFT | ALIGN_VCENTER, std::max(9, P(s, 13.5f)), 600);
+		fade(uiText(), ease), ALIGN_LEFT | ALIGN_VCENTER, std::max(9, P(s, 13.5f)), 600);
 	if (!f->desc.empty()) {
 		drawText(c_rect(textX, row.t + P(s, 30), textW, P(s, 18)), f->desc,
-			fade(kSub, ease), ALIGN_LEFT | ALIGN_VCENTER, std::max(8, P(s, 9.5f)));
+			fade(uiSub(), ease), ALIGN_LEFT | ALIGN_VCENTER, std::max(8, P(s, 9.5f)));
 	}
 
 	addHit(GuiContext::Hit::ToggleFeat, row, f);
@@ -492,12 +1037,11 @@ int renderFeatureRow(Feature* f, int x, int y, int w, int indent,
 	int yCursor = wellY + P(s, 6);
 	if (wellH > 0) {
 		c_rect well(wellX, wellY, wellW, wellH);
-		drawRoundRect(well, P(s, 14), CG_ARGB(118, 5, 6, 11));
-		strokeRoundRect(well, P(s, 14), 1.0f, CG_ARGB(24, 255, 255, 255));
+		drawSettingWell(well, s, exp);
 		// 与图标相连的细引导线
 		drawLine((float)(row.l + P(s, 31)), (float)(row.b + 1),
 			(float)(row.l + P(s, 31)), (float)(well.b - P(s, 10)),
-			CG_ARGB(30, 255, 255, 255), 1.0f);
+			skinIsFrost() ? CG_ARGB(60, 50, 70, 100) : CG_ARGB(30, 255, 255, 255), 1.0f);
 
 		if (!pages.empty()) {
 			renderPageTabs(f, well.l + P(s, 8), yCursor, well.width() - P(s, 16), tc, s);
@@ -505,7 +1049,7 @@ int renderFeatureRow(Feature* f, int x, int y, int w, int indent,
 		}
 
 		bool shortcutRendered = false;
-		for (const auto& st : f->settings) {
+		for (auto& st : f->settings) {
 			if (isHiddenSetting(st)) continue;
 			if (!st.page.empty() && st.page != f->currentPage) continue;
 
@@ -514,7 +1058,7 @@ int renderFeatureRow(Feature* f, int x, int y, int w, int indent,
 				shortcutRendered = true;
 				c_rect sr(well.l + P(s, 6), yCursor, well.width() - P(s, 12), P(s, 34));
 				bool hov = sr.contains(c.mouseX, c.mouseY);
-				if (hov) drawRoundRect(sr, P(s, 9), CG_ARGB(12, 255, 255, 255));
+				if (hov) drawRoundRect(sr, R(s, 9), rowHoverTint());
 				Setting* txtSet = f->findSetting("ShortcutText");
 				std::string shortcutText = txtSet ? txtSet->asString() : "无";
 				drawText(c_rect(sr.l + P(s, 10), sr.t, sr.width() / 2, sr.height()),
@@ -532,7 +1076,7 @@ int renderFeatureRow(Feature* f, int x, int y, int w, int indent,
 			int rh = settingRowHeight(st, s);
 			c_rect sr(well.l + P(s, 6), yCursor, well.width() - P(s, 12), rh);
 			bool hov = sr.contains(c.mouseX, c.mouseY);
-			if (hov) drawRoundRect(sr, P(s, 9), CG_ARGB(12, 255, 255, 255));
+			if (hov) drawRoundRect(sr, R(s, 9), rowHoverTint());
 
 			if (color) {
 				drawText(c_rect(sr.l + P(s, 10), sr.t, sr.width() / 2, sr.height()), st.name,
@@ -543,8 +1087,9 @@ int renderFeatureRow(Feature* f, int x, int y, int w, int indent,
 				int sw2 = P(s, 22);
 				c_rect swatch(sr.r - P(s, 10) - hexW - sw2 - P(s, 8),
 					sr.t + (sr.height() - sw2) / 2, sw2, sw2);
-				drawRoundRect(swatch, P(s, 5), fade(col, exp));
-				strokeRoundRect(swatch, P(s, 5), 1.0f, CG_ARGB(70, 255, 255, 255));
+				drawRoundRect(swatch, R(s, 5), fade(col, exp));
+				strokeRoundRect(swatch, R(s, 5), 1.0f,
+					skinIsFrost() ? CG_ARGB(90, 40, 60, 90) : CG_ARGB(70, 255, 255, 255));
 				drawText(c_rect(swatch.r + P(s, 8), sr.t, hexW, sr.height()),
 					formatHex(rgb), fade(tc.sub, exp), ALIGN_RIGHT | ALIGN_VCENTER,
 					std::max(7, P(s, 9)), 600);
@@ -558,16 +1103,12 @@ int renderFeatureRow(Feature* f, int x, int y, int w, int indent,
 				c_rect box(sr.r - P(s, 10) - selW + 1, sr.t + (sr.height() - selH) / 2, selW, selH);
 				bool open = c.selectDropdown.active && c.selectDropdown.set == &st;
 				bool bHover = box.contains(c.mouseX, c.mouseY);
-				drawRoundRectGradient(box, P(s, 8),
-					fade(open ? rgbaScaleAlpha(tc.accent, 0.40f) : (bHover ? CG_ARGB(26, 255, 255, 255) : CG_ARGB(15, 255, 255, 255)), exp),
-					fade(CG_ARGB(8, 255, 255, 255), exp), true);
-				strokeRoundRect(box, P(s, 8), 1.0f,
-					fade(open ? rgbaScaleAlpha(tc.accent, 0.55f) : CG_ARGB(28, 255, 255, 255), exp));
+				drawSelectBoxChrome(box, open, bHover, exp, s, tc.accent);
 				drawText(c_rect(box.l + P(s, 9), box.t, box.width() - P(s, 26), box.height()),
-					st.text(), fade(kText, exp), ALIGN_LEFT | ALIGN_VCENTER,
+					st.text(), fade(uiText(), exp), ALIGN_LEFT | ALIGN_VCENTER,
 					std::max(7, P(s, 9.5f)));
 				drawChevron((box.l + box.r) / 2 + box.width() / 2 - P(s, 13),
-					(box.t + box.b) / 2, P(s, 3), false, kSub, exp);
+					(box.t + box.b) / 2, P(s, 3), false, uiSub(), exp);
 				addHit(GuiContext::Hit::SelectDropdown, box, f, const_cast<Setting*>(&st));
 				addHit(GuiContext::Hit::SelectDropdown, sr, f, const_cast<Setting*>(&st));
 				if (open) c.selectDropdown.triggerRect = box;
@@ -576,25 +1117,12 @@ int renderFeatureRow(Feature* f, int x, int y, int w, int indent,
 					st.name, fade(tc.sub, exp), ALIGN_LEFT | ALIGN_VCENTER,
 					std::max(8, P(s, 10.5f)));
 				drawText(c_rect(sr.l + sr.width() / 2 - P(s, 10), sr.t + P(s, 2),
-					sr.width() / 2, P(s, 18)), st.text(), fade(tc.accent, exp),
+					sr.width() / 2, P(s, 18)), sliderDisplayText(st), fade(accentInk(tc.accent), exp),
 					ALIGN_RIGHT | ALIGN_VCENTER, std::max(8, P(s, 10)), 650);
-				float frac = (st.maxVal > st.minVal)
-					? (st.asFloat() - st.minVal) / (st.maxVal - st.minVal) : 0.0f;
-				frac = std::clamp(frac, 0.0f, 1.0f);
+				float frac = sliderVisualFraction(st);
 				int trackH = P(s, 5);
 				c_rect track(sr.l + P(s, 12), sr.b - P(s, 12), sr.width() - P(s, 24), trackH);
-				drawRoundRect(track, trackH / 2, CG_ARGB(150, 255, 255, 255));
-				int fillW = (int)((float)track.width() * easeOutCubic(frac) + 0.5f);
-				if (fillW > trackH) {
-					drawRoundRectGradient(c_rect(track.l, track.t, fillW, trackH), trackH / 2,
-						fade(rgbaLerp(tc.accent, CG_RGB(255, 255, 255), 0.18f), exp),
-						fade(themeAccent2, exp), false);
-				}
-				int knobR = P(s, 5);
-				int knobX = track.l + (int)((float)(track.width() - 1) * easeOutCubic(frac) + 0.5f);
-				c_rect knob(knobX - knobR, track.t + trackH / 2 - knobR, knobR * 2, knobR * 2);
-				drawRoundRect(knob, knobR, fade(CG_RGB(255, 255, 255), exp));
-				strokeRoundRect(knob, knobR, 1.0f, fade(rgbaScaleAlpha(tc.accent, 0.6f), exp));
+				drawSliderVisual(track, frac, tc.accent, themeAccent2, exp, s, false);
 				addHit(GuiContext::Hit::DragSlider, sr, f, const_cast<Setting*>(&st));
 				if (!c.hits.empty() && c.hits.back().type == GuiContext::Hit::DragSlider &&
 					c.hits.back().set == &st) c.hits.back().track = track;
@@ -603,25 +1131,17 @@ int renderFeatureRow(Feature* f, int x, int y, int w, int indent,
 					fade(tc.sub, exp), ALIGN_LEFT | ALIGN_VCENTER, std::max(8, P(s, 10.5f)));
 				int mw = P(s, 34), mh = P(s, 19);
 				c_rect mini(sr.r - P(s, 10) - mw + 1, sr.t + (sr.height() - mh) / 2, mw, mh);
-				drawRoundRect(mini, mh / 2, CG_ARGB(150, 255, 255, 255));
-				if (st.asBool()) {
-					drawRoundRectGradient(mini, mh / 2,
-						fade(rgbaLerp(tc.accent, CG_RGB(255, 255, 255), 0.12f), exp),
-						fade(themeAccent2, exp), true);
-				}
-				int kr = mh / 2 - 3;
-				int kx = st.asBool() ? mini.r - kr - 4 : mini.l + kr + 4;
-				drawRoundRect(c_rect(kx - kr, mini.t + mh / 2 - kr, kr * 2, kr * 2), kr,
-					fade(CG_RGB(246, 247, 251), exp));
+				drawSwitch(mini, st.asBool() ? 1.0f : 0.0f, tc.accent, exp);
 				addHit(GuiContext::Hit::ToggleSetting, sr, f, const_cast<Setting*>(&st));
 			} else {
 				drawText(c_rect(sr.l + P(s, 10), sr.t, sr.width() / 2, sr.height()), st.name,
 					fade(tc.sub, exp), ALIGN_LEFT | ALIGN_VCENTER, std::max(8, P(s, 10.5f)));
 				int chipW = P(s, 110);
 				c_rect val(sr.r - P(s, 10) - chipW + 1, sr.t + (sr.height() - P(s, 24)) / 2, chipW, P(s, 24));
-				drawRoundRect(val, P(s, 7), CG_ARGB(150, 255, 255, 255));
+				if (skinIsPixel()) drawPixelFrame(val, exp, s, CG_ARGB(245, 42, 44, 54), CG_ARGB(245, 26, 28, 36), tc.accent, false);
+				else drawRoundRect(val, R(s, 7), fade(valueChipBg(), exp));
 				drawText(c_rect(val.l + P(s, 7), val.t, val.width() - P(s, 14), val.height()),
-					st.text(), fade(kText, exp), ALIGN_RIGHT | ALIGN_VCENTER,
+					st.text(), fade(uiText(), exp), ALIGN_RIGHT | ALIGN_VCENTER,
 					std::max(7, P(s, 9.5f)));
 				addHit(GuiContext::Hit::StepSetting, sr, f, const_cast<Setting*>(&st));
 			}
@@ -700,36 +1220,76 @@ int renderColumnFeature(Feature* f, int x, int y, int w, int indent, const Theme
 	bool hover = row.contains(c.mouseX, c.mouseY) && c.clipRect.contains(c.mouseX, c.mouseY);
 	bool enabled = f->enabled.load();
 	unsigned int accent = accentForName(f->name);
-	unsigned int accent2 = rgbaLerp(tc.accent, CG_RGB(80, 170, 255), 0.42f);
+	unsigned int accent2 = skinAccent2(tc.accent, c.style);
 	float ease = c.guiAnim > 0.001f ? easeOutCubic(c.guiAnim) : 1.0f;
 	if (hover) c.hoveredDesc = f->desc;
 
-	// 紧凑行底
-	unsigned int topCol = enabled ? rgbaLerp(CG_ARGB(150, 36, 38, 54), accent, 0.13f)
-		: CG_ARGB(70, 255, 255, 255);
-	unsigned int botCol = enabled ? rgbaLerp(CG_ARGB(150, 22, 24, 36), accent, 0.05f)
-		: CG_ARGB(42, 255, 255, 255);
-	if (hover) {
-		topCol = rgbaLerp(topCol, CG_ARGB(200, 90, 94, 122), 0.24f);
-		botCol = rgbaLerp(botCol, CG_ARGB(190, 58, 62, 84), 0.16f);
+	// 紧凑行底（跟随显示模式）
+	unsigned int csurf = skinSurfaceTint(c.style);
+	GuiStyleMode colMode = curSkinMode();
+	int colRad = R(s, 10);
+	if (colMode == GuiStyleMode::Pixel) {
+		unsigned int top = enabled ? rgbaLerp(withAlpha(rgbaScaleRgb(csurf, 1.08f), 246), accent, 0.12f)
+			: withAlpha(rgbaScaleRgb(csurf, 1.08f), 246);
+		unsigned int bot = enabled ? rgbaLerp(withAlpha(rgbaScaleRgb(csurf, 0.62f), 246), accent, 0.04f)
+			: withAlpha(rgbaScaleRgb(csurf, 0.62f), 246);
+		if (hover) { top = rgbaLerp(top, CG_RGB(255, 255, 255), 0.12f); bot = rgbaLerp(bot, CG_RGB(255, 255, 255), 0.07f); }
+		drawPixelFrame(row, ease, s, top, bot, accent, enabled);
+	} else if (colMode == GuiStyleMode::Minimal) {
+		unsigned int fill = enabled ? rgbaLerp(withAlpha(rgbaScaleRgb(csurf, 0.86f), 235), accent, 0.08f)
+			: withAlpha(rgbaScaleRgb(csurf, 0.86f), 235);
+		if (hover) fill = rgbaLerp(fill, CG_RGB(255, 255, 255), 0.06f);
+		drawRoundRect(row, colRad, fade(fill, ease));
+		strokeRoundRect(row, colRad, 1.0f, fade(enabled ? rgbaScaleAlpha(accent, 0.58f) : CG_ARGB(38, 255, 255, 255), ease));
+	} else {
+		unsigned int topCol = enabled ? rgbaLerp(withAlpha(csurf, 150), accent, 0.13f)
+			: (colMode == GuiStyleMode::Frost ? CG_ARGB(150, 255, 255, 255) : CG_ARGB(70, 255, 255, 255));
+		unsigned int botCol = enabled ? rgbaLerp(withAlpha(rgbaScaleRgb(csurf, 0.62f), 150), accent, 0.05f)
+			: (colMode == GuiStyleMode::Frost ? CG_ARGB(120, 240, 246, 252) : CG_ARGB(42, 255, 255, 255));
+		if (hover) {
+			topCol = rgbaLerp(topCol, withAlpha(rgbaScaleRgb(csurf, 1.6f), 205), 0.24f);
+			botCol = rgbaLerp(botCol, withAlpha(rgbaScaleRgb(csurf, 1.25f), 195), 0.16f);
+		}
+		if (colMode == GuiStyleMode::Neon && enabled)
+			drawSoftShadow(row, colRad, P(s, 10), fade(rgbaScaleAlpha(accent, 0.30f), ease));
+		drawRoundRectGradient(row, colRad, fade(topCol, ease), fade(botCol, ease), true);
+		unsigned int borderCol = enabled
+			? rgbaScaleAlpha(accent, colMode == GuiStyleMode::Neon ? 0.85f : (colMode == GuiStyleMode::Velvet ? 0.42f : 0.24f))
+			: (colMode == GuiStyleMode::Frost ? CG_ARGB(70, 50, 70, 100)
+				: (colMode == GuiStyleMode::Neon ? rgbaScaleAlpha(accent, 0.32f) : CG_ARGB(18, 255, 255, 255)));
+		strokeRoundRect(row, colRad, colMode == GuiStyleMode::Neon ? 1.8f : (colMode == GuiStyleMode::Velvet ? 1.5f : 1.0f),
+			fade(borderCol, ease));
 	}
-	drawRoundRectGradient(row, P(s, 10), fade(topCol, ease), fade(botCol, ease), true);
 	if (enabled) {
-		drawRoundRect(c_rect(row.l, row.t + P(s, 10), P(s, 2), row.height() - P(s, 20)),
-			P(s, 1), fade(accent, ease * 0.95f));
+		if (colMode == GuiStyleMode::Pixel)
+			fillRect(c_rect(row.l + P(s, 3), row.t + P(s, 7), P(s, 3), row.height() - P(s, 14)), fade(accent, ease));
+		else if (colMode == GuiStyleMode::Minimal)
+			fillRect(c_rect(row.l + 1, row.t + P(s, 4), P(s, 2), row.height() - P(s, 8)), fade(accent, ease));
+		else if (colMode != GuiStyleMode::Frost)
+			drawRoundRect(c_rect(row.l, row.t + P(s, 10), P(s, 2), row.height() - P(s, 20)),
+				R(s, 1), fade(accent, ease * 0.95f));
 	}
-	strokeRoundRect(row, P(s, 10), 1.0f,
-		fade(enabled ? rgbaScaleAlpha(accent, 0.24f) : CG_ARGB(18, 255, 255, 255), ease));
 
 	// 图标块
 	int tile = P(s, 28);
 	c_rect tr(row.l + P(s, 9), row.t + (rowH - tile) / 2, tile, tile);
-	drawRoundRectGradient(tr, P(s, 8),
-		fade(rgbaScaleAlpha(accent, enabled ? 0.32f : 0.17f), ease),
-		fade(rgbaScaleAlpha(accent, 0.08f), ease), true);
-	strokeRoundRect(tr, P(s, 8), 1.0f, fade(rgbaScaleAlpha(accent, enabled ? 0.32f : 0.20f), ease));
+	if (colMode == GuiStyleMode::Pixel) {
+		drawPixelFrame(tr, ease, s,
+			rgbaLerp(withAlpha(rgbaScaleRgb(csurf, 1.0f), 245), accent, enabled ? 0.30f : 0.16f),
+			rgbaLerp(withAlpha(rgbaScaleRgb(csurf, 0.60f), 245), accent, enabled ? 0.16f : 0.08f),
+			accent, false);
+	} else if (colMode == GuiStyleMode::Minimal) {
+		drawRoundRect(tr, R(s, 8), fade(enabled ? rgbaScaleAlpha(accent, 0.22f) : CG_ARGB(18, 255, 255, 255), ease));
+		strokeRoundRect(tr, R(s, 8), 1.0f, fade(enabled ? rgbaScaleAlpha(accent, 0.68f) : CG_ARGB(40, 255, 255, 255), ease));
+	} else {
+		drawRoundRectGradient(tr, R(s, 8),
+			fade(rgbaScaleAlpha(accent, enabled ? 0.32f : 0.17f), ease),
+			fade(rgbaScaleAlpha(accent, 0.08f), ease), true);
+		strokeRoundRect(tr, R(s, 8), colMode == GuiStyleMode::Neon ? 1.6f : 1.0f,
+			fade(rgbaScaleAlpha(accent, enabled ? (colMode == GuiStyleMode::Neon ? 0.90f : 0.32f) : 0.20f), ease));
+	}
 	std::string glyph = glyphOf(f->name);
-	drawText(tr, glyph, fade(accent, ease), ALIGN_HCENTER | ALIGN_VCENTER,
+	drawText(tr, glyph, fade(colMode == GuiStyleMode::Frost ? accentInk(accent) : accent, ease), ALIGN_HCENTER | ALIGN_VCENTER,
 		glyph.size() > 2 ? std::max(5, P(s, 6.5f)) : std::max(7, P(s, 9.5f)), 700);
 
 	// 右侧控件
@@ -748,18 +1308,20 @@ int renderColumnFeature(Feature* f, int x, int y, int w, int indent, const Theme
 		right = chev.l - P(s, 4);
 	}
 	c_rect sw(right - P(s, 32) + 1, row.t + (rowH - P(s, 17)) / 2, P(s, 32), P(s, 17));
-	if (enabled) {
-		drawRoundRect(inflateRect(sw, P(s, 2)), (sw.height() + P(s, 4)) / 2,
+	if (enabled && colMode == GuiStyleMode::Neon) {
+		drawSoftShadow(sw, R(s, 6), P(s, 9), fade(rgbaScaleAlpha(accent, 0.42f), ease));
+	} else if (enabled && colMode != GuiStyleMode::Minimal && colMode != GuiStyleMode::Pixel && colMode != GuiStyleMode::Frost) {
+		drawRoundRect(inflateRect(sw, P(s, 2)), R(s, 9),
 			fade(rgbaScaleAlpha(accent, 0.12f), ease));
 	}
 	drawSwitch(sw, f->toggleAnim, accent, ease);
 	if (hasSettings) drawChevron((chev.l + chev.r) / 2, (chev.t + chev.b) / 2,
-		P(s, 3), f->expandAnim > 0.5f, kFaint, ease);
+		P(s, 3), f->expandAnim > 0.5f, uiFaint(), ease);
 
 	// 名称
 	int textX = tr.r + P(s, 8);
 	int textW = std::max(P(s, 18), sw.l - textX - P(s, 4));
-	unsigned int nameCol = enabled ? kText : rgbaLerp(kText, kSub, 0.35f);
+	unsigned int nameCol = enabled ? uiText() : rgbaLerp(uiText(), uiSub(), 0.35f);
 	drawText(c_rect(textX, row.t, textW, rowH), f->name, fade(nameCol, ease),
 		ALIGN_LEFT | ALIGN_VCENTER, std::max(7, P(s, 11)), 600);
 
@@ -798,8 +1360,7 @@ int renderColumnFeature(Feature* f, int x, int y, int w, int indent, const Theme
 		int wellX = row.l + P(s, 6);
 		int wellW = row.width() - P(s, 12);
 		c_rect well(wellX, yCursor, wellW, wellH);
-		drawRoundRect(well, P(s, 10), fade(CG_ARGB(118, 5, 6, 11), exp));
-		strokeRoundRect(well, P(s, 10), 1.0f, fade(CG_ARGB(22, 255, 255, 255), exp));
+		drawSettingWell(well, s, exp);
 
 		int wx = well.l + P(s, 6);
 		int ww = well.width() - P(s, 12);
@@ -819,7 +1380,7 @@ int renderColumnFeature(Feature* f, int x, int y, int w, int indent, const Theme
 				shortcutRendered = true;
 				c_rect sr(wx, wc, ww, P(s, 32));
 				if (sr.contains(c.mouseX, c.mouseY))
-					drawRoundRect(sr, P(s, 7), fade(CG_ARGB(12, 255, 255, 255), exp));
+					drawRoundRect(sr, R(s, 7), fade(rowHoverTint(), exp));
 				Setting* txtSet = f->findSetting("ShortcutText");
 				std::string shortcutText = txtSet ? txtSet->asString() : "无";
 				drawText(c_rect(sr.l + P(s, 7), sr.t, sr.width() / 2, sr.height()), "快捷键",
@@ -838,7 +1399,7 @@ int renderColumnFeature(Feature* f, int x, int y, int w, int indent, const Theme
 			int rh = colSettingHeight(st, s);
 			c_rect sr(wx, wc, ww, rh);
 			if (sr.contains(c.mouseX, c.mouseY))
-				drawRoundRect(sr, P(s, 7), fade(CG_ARGB(12, 255, 255, 255), exp));
+				drawRoundRect(sr, R(s, 7), fade(rowHoverTint(), exp));
 			int labelFont = std::max(7, P(s, 9));
 
 			if (color) {
@@ -848,8 +1409,9 @@ int renderColumnFeature(Feature* f, int x, int y, int w, int indent, const Theme
 				unsigned int col = CG_ARGB(255, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
 				int sw2 = P(s, 18);
 				c_rect swatch(sr.r - P(s, 7) - sw2, sr.t + (sr.height() - sw2) / 2, sw2, sw2);
-				drawRoundRect(swatch, P(s, 4), fade(col, exp));
-				strokeRoundRect(swatch, P(s, 4), 1.0f, CG_ARGB(70, 255, 255, 255));
+				drawRoundRect(swatch, R(s, 4), fade(col, exp));
+				strokeRoundRect(swatch, R(s, 4), 1.0f,
+					skinIsFrost() ? CG_ARGB(90, 40, 60, 90) : CG_ARGB(70, 255, 255, 255));
 				addHit(GuiContext::Hit::PickColor, swatch, f, &st);
 				addHit(GuiContext::Hit::PickColor, sr, f, &st);
 			} else if (st.type == SettingType::Select) {
@@ -859,14 +1421,10 @@ int renderColumnFeature(Feature* f, int x, int y, int w, int indent, const Theme
 				c_rect box(sr.r - P(s, 7) - selW + 1, sr.t + (sr.height() - selH) / 2, selW, selH);
 				bool open = c.selectDropdown.active && c.selectDropdown.set == &st;
 				bool bHover = box.contains(c.mouseX, c.mouseY);
-				drawRoundRectGradient(box, P(s, 6),
-					fade(open ? rgbaScaleAlpha(tc.accent, 0.40f) : (bHover ? CG_ARGB(26, 255, 255, 255) : CG_ARGB(15, 255, 255, 255)), exp),
-					fade(CG_ARGB(8, 255, 255, 255), exp), true);
-				strokeRoundRect(box, P(s, 6), 1.0f,
-					fade(open ? rgbaScaleAlpha(tc.accent, 0.55f) : CG_ARGB(28, 255, 255, 255), exp));
+				drawSelectBoxChrome(box, open, bHover, exp, s, tc.accent);
 				drawText(c_rect(box.l + P(s, 7), box.t, box.width() - P(s, 20), box.height()),
-					st.text(), fade(kText, exp), ALIGN_LEFT | ALIGN_VCENTER, std::max(6, P(s, 8)));
-				drawChevron(box.r - P(s, 10), (box.t + box.b) / 2, P(s, 2), false, kSub, exp);
+					st.text(), fade(uiText(), exp), ALIGN_LEFT | ALIGN_VCENTER, std::max(6, P(s, 8)));
+				drawChevron(box.r - P(s, 10), (box.t + box.b) / 2, P(s, 2), false, uiSub(), exp);
 				addHit(GuiContext::Hit::SelectDropdown, box, f, &st);
 				addHit(GuiContext::Hit::SelectDropdown, sr, f, &st);
 				if (open) c.selectDropdown.triggerRect = box;
@@ -874,24 +1432,11 @@ int renderColumnFeature(Feature* f, int x, int y, int w, int indent, const Theme
 				drawText(c_rect(sr.l + P(s, 7), sr.t + P(s, 2), sr.width() / 2, P(s, 16)), st.name,
 					fade(tc.sub, exp), ALIGN_LEFT | ALIGN_VCENTER, labelFont);
 				drawText(c_rect(sr.l + sr.width() / 2 - P(s, 7), sr.t + P(s, 2), sr.width() / 2, P(s, 16)),
-					st.text(), fade(tc.accent, exp), ALIGN_RIGHT | ALIGN_VCENTER, std::max(7, P(s, 8.5f)), 650);
-				float frac = (st.maxVal > st.minVal)
-					? (st.asFloat() - st.minVal) / (st.maxVal - st.minVal) : 0.0f;
-				frac = std::clamp(frac, 0.0f, 1.0f);
+					sliderDisplayText(st), fade(accentInk(tc.accent), exp), ALIGN_RIGHT | ALIGN_VCENTER, std::max(7, P(s, 8.5f)), 650);
+				float frac = sliderVisualFraction(st);
 				int trackH = P(s, 4);
 				c_rect track(sr.l + P(s, 9), sr.b - P(s, 9), sr.width() - P(s, 18), trackH);
-				drawRoundRect(track, trackH / 2, CG_ARGB(150, 255, 255, 255));
-				int fillW = (int)((float)track.width() * easeOutCubic(frac) + 0.5f);
-				if (fillW > trackH) {
-					drawRoundRectGradient(c_rect(track.l, track.t, fillW, trackH), trackH / 2,
-						fade(rgbaLerp(tc.accent, CG_RGB(255, 255, 255), 0.18f), exp),
-						fade(accent2, exp), false);
-				}
-				int knobR = P(s, 4);
-				int knobX = track.l + (int)((float)(track.width() - 1) * easeOutCubic(frac) + 0.5f);
-				c_rect knob(knobX - knobR, track.t + trackH / 2 - knobR, knobR * 2, knobR * 2);
-				drawRoundRect(knob, knobR, fade(CG_RGB(255, 255, 255), exp));
-				strokeRoundRect(knob, knobR, 1.0f, fade(rgbaScaleAlpha(tc.accent, 0.6f), exp));
+				drawSliderVisual(track, frac, tc.accent, accent2, exp, s, true);
 				addHit(GuiContext::Hit::DragSlider, sr, f, &st);
 				if (!c.hits.empty() && c.hits.back().type == GuiContext::Hit::DragSlider &&
 					c.hits.back().set == &st) c.hits.back().track = track;
@@ -900,25 +1445,17 @@ int renderColumnFeature(Feature* f, int x, int y, int w, int indent, const Theme
 					fade(tc.sub, exp), ALIGN_LEFT | ALIGN_VCENTER, labelFont);
 				int mw = P(s, 28), mh = P(s, 15);
 				c_rect mini(sr.r - P(s, 7) - mw + 1, sr.t + (sr.height() - mh) / 2, mw, mh);
-				drawRoundRect(mini, mh / 2, fade(CG_ARGB(150, 255, 255, 255), exp));
-				if (st.asBool()) {
-					drawRoundRectGradient(mini, mh / 2,
-						fade(rgbaLerp(tc.accent, CG_RGB(255, 255, 255), 0.12f), exp),
-						fade(accent2, exp), true);
-				}
-				int kr = mh / 2 - 2;
-				int kx = st.asBool() ? mini.r - kr - 3 : mini.l + kr + 3;
-				drawRoundRect(c_rect(kx - kr, mini.t + mh / 2 - kr, kr * 2, kr * 2), kr,
-					fade(CG_RGB(246, 247, 251), exp));
+				drawSwitch(mini, st.asBool() ? 1.0f : 0.0f, tc.accent, exp);
 				addHit(GuiContext::Hit::ToggleSetting, sr, f, &st);
 			} else {
 				drawText(c_rect(sr.l + P(s, 7), sr.t, sr.width() / 2, sr.height()), st.name,
 					fade(tc.sub, exp), ALIGN_LEFT | ALIGN_VCENTER, labelFont);
 				int chipW = P(s, 66);
 				c_rect val(sr.r - P(s, 7) - chipW + 1, sr.t + (sr.height() - P(s, 22)) / 2, chipW, P(s, 22));
-				drawRoundRect(val, P(s, 6), fade(CG_ARGB(150, 255, 255, 255), exp));
+				if (skinIsPixel()) drawPixelFrame(val, exp, s, CG_ARGB(245, 42, 44, 54), CG_ARGB(245, 26, 28, 36), tc.accent, false);
+				else drawRoundRect(val, R(s, 6), fade(valueChipBg(), exp));
 				drawText(c_rect(val.l + P(s, 5), val.t, val.width() - P(s, 10), val.height()),
-					st.text(), fade(kText, exp), ALIGN_RIGHT | ALIGN_VCENTER, std::max(6, P(s, 8)));
+					st.text(), fade(uiText(), exp), ALIGN_RIGHT | ALIGN_VCENTER, std::max(6, P(s, 8)));
 				addHit(GuiContext::Hit::StepSetting, sr, f, &st);
 			}
 			wc += rh;
@@ -938,90 +1475,126 @@ static void renderColumnsTopBar(const ColumnsLayout& L, const ThemeColor& tc, fl
 	bool bgActive, float glass, int baseCount, int baseActive) {
 	GuiContext& c = ctx();
 	unsigned int accent = tc.accent;
-	unsigned int accent2 = rgbaLerp(accent, CG_RGB(80, 170, 255), 0.42f);
+	unsigned int accent2 = skinAccent2(accent, c.style);
 	c_rect bar = L.topBar;
-	int barRad = bar.height() / 2;
-	drawSoftShadow(bar, barRad, P(s, 14), fade(CG_ARGB(140, 0, 0, 0), ease));
-	if (bgActive) {
-		int topA = (int)(40.0f + 160.0f * glass + 0.5f);
-		int botA = (int)(20.0f + 140.0f * glass + 0.5f);
-		drawRoundRectGradient(bar, barRad, fade(CG_ARGB(topA, 6, 7, 12), ease),
-			fade(CG_ARGB(botA, 5, 6, 10), ease), true);
+	GuiStyleMode barMode = curSkinMode();
+	int barRad = barMode == GuiStyleMode::Pixel ? 0
+		: (barMode == GuiStyleMode::Neon ? std::max(1, P(s, 3))
+			: (barMode == GuiStyleMode::Minimal ? P(s, 5) : R(s, 23)));
+	skinShadow(bar, barRad, P(s, 14), fade(CG_ARGB(140, 0, 0, 0), ease), ease, accent);
+	unsigned int pt = skinPanelTint(c.style);
+	unsigned int surf = skinSurfaceTint(c.style);
+	if (barMode == GuiStyleMode::Pixel) {
+		drawPixelFrame(bar, ease, s,
+			withAlpha(rgbaScaleRgb(pt, 1.08f), 248), withAlpha(rgbaScaleRgb(pt, 0.72f), 248), accent, false);
+		drawPixelTexture(bar, ease, s, CG_RGB(255, 255, 255), 9);
+	} else if (barMode == GuiStyleMode::Minimal) {
+		drawRoundRect(bar, barRad, fade(withAlpha(rgbaScaleRgb(pt, 1.04f), 244), ease));
+		strokeRoundRect(bar, barRad, 1.0f, fade(CG_ARGB(70, 255, 255, 255), ease));
+	} else if (barMode == GuiStyleMode::Neon) {
+		drawRoundRectGradient(bar, barRad, fade(withAlpha(rgbaScaleRgb(pt, 1.10f), 240), ease),
+			fade(withAlpha(rgbaScaleRgb(pt, 0.72f), 236), ease), true);
+		drawScanlines(bar, ease, s, accent, 24);
+		strokeRoundRect(bar, barRad, 2.0f, fade(accent, ease));
+	} else if (barMode == GuiStyleMode::Frost) {
+		int topA = bgActive ? (int)(224.0f + 18.0f * glass + 0.5f) : 248;
+		int botA = bgActive ? (int)(212.0f + 22.0f * glass + 0.5f) : 244;
+		drawRoundRectGradient(bar, barRad, fade(withAlpha(rgbaScaleRgb(pt, 1.16f), topA), ease),
+			fade(withAlpha(rgbaScaleRgb(pt, 0.93f), botA), ease), true);
+		strokeRoundRect(bar, barRad, 1.5f, fade(CG_ARGB(96, 50, 70, 100), ease));
+		fillRect(c_rect(bar.l + barRad, bar.t + 1, std::max(0, bar.width() - barRad * 2), 1),
+			fade(CG_ARGB(170, 255, 255, 255), ease));
 	} else {
-		drawRoundRectGradient(bar, barRad, fade(CG_ARGB(250, 28, 30, 44), ease),
-			fade(CG_ARGB(246, 15, 16, 24), ease), true);
+		if (bgActive) {
+			int topA = (int)(40.0f + 160.0f * glass + 0.5f);
+			int botA = (int)(20.0f + 140.0f * glass + 0.5f);
+			drawRoundRectGradient(bar, barRad, fade(withAlpha(pt, topA), ease),
+				fade(withAlpha(rgbaScaleRgb(pt, 0.82f), botA), ease), true);
+		} else {
+			drawRoundRectGradient(bar, barRad, fade(withAlpha(rgbaScaleRgb(surf, 0.82f), 250), ease),
+				fade(withAlpha(rgbaScaleRgb(pt, 1.35f), 246), ease), true);
+		}
+		strokeRoundRect(bar, barRad, barMode == GuiStyleMode::Velvet ? 2.0f : 1.0f,
+			fade(barMode == GuiStyleMode::Velvet ? rgbaScaleAlpha(accent, 0.48f)
+				: rgbaLerp(CG_ARGB(70, 255, 255, 255), accent, 0.25f), ease));
+		fillRect(c_rect(bar.l + barRad, bar.t + 1, std::max(0, bar.width() - barRad * 2), 1),
+			fade(CG_ARGB(30, 255, 255, 255), ease));
 	}
-	strokeRoundRect(bar, barRad, 1.0f, fade(rgbaLerp(CG_ARGB(70, 255, 255, 255), accent, 0.25f), ease));
-	fillRect(c_rect(bar.l + barRad, bar.t + 1, std::max(0, bar.width() - barRad * 2), 1),
-		fade(CG_ARGB(30, 255, 255, 255), ease));
 
 	// 品牌
 	c_rect brand = L.brand;
 	int logo = P(s, 28);
 	c_rect logoRc(brand.l, brand.t + (brand.height() - logo) / 2, logo, logo);
-	drawRoundRectGradient(logoRc, P(s, 9),
-		fade(rgbaLerp(accent, CG_RGB(255, 255, 255), 0.16f), ease), fade(accent2, ease), true);
-	strokeRoundRect(logoRc, P(s, 9), 1.0f, fade(CG_ARGB(70, 255, 255, 255), ease));
-	drawText(logoRc, "C", fade(CG_RGB(255, 255, 255), ease), ALIGN_HCENTER | ALIGN_VCENTER,
+	drawLogoBg(logoRc, s, ease, accent, accent2, 9.0f);
+	unsigned int logoText = (skinIsMinimal() || skinIsNeon()) ? accent : CG_RGB(255, 255, 255);
+	drawText(logoRc, "C", fade(logoText, ease), ALIGN_HCENTER | ALIGN_VCENTER,
 		P(s, 13), 700);
 	drawText(c_rect(logoRc.r + P(s, 8), brand.t, brand.width() - logo - P(s, 8), brand.height()),
-		"CClickGUI", fade(kText, ease), ALIGN_LEFT | ALIGN_VCENTER, std::max(8, P(s, 12)), 700);
+		"CClickGUI", fade(uiText(), ease), ALIGN_LEFT | ALIGN_VCENTER, std::max(8, P(s, 12)), 700);
 
 	// 搜索胶囊
 	c_rect sb = L.searchBox;
 	c.searchBoxRect = sb;
 	bool focus = c.searchActive;
 	bool hover = sb.contains(c.mouseX, c.mouseY) || focus;
-	drawRoundRectGradient(sb, P(s, 10),
-		fade(hover ? CG_ARGB(236, 24, 27, 40) : CG_ARGB(220, 15, 17, 27), ease),
-		fade(CG_ARGB(224, 9, 10, 17), ease), true);
-	strokeRoundRect(sb, P(s, 10), 1.0f,
-		fade(focus ? rgbaScaleAlpha(accent, 0.68f) : CG_ARGB(32, 255, 255, 255), ease));
-	if (focus) strokeRoundRect(inflateRect(sb, 2), P(s, 12), 1.0f, fade(rgbaScaleAlpha(accent, 0.20f), ease));
-	drawSearchGlyph(sb.l + P(s, 13), sb.t + sb.height() / 2, P(s, 4), kSub, ease * 0.9f);
+	drawSearchBoxChrome(sb, focus, hover, ease, s, accent, accent2);
+	drawSearchGlyph(sb.l + P(s, 13), sb.t + sb.height() / 2, P(s, 4), uiSub(), ease * 0.9f);
 	std::string query = searchText;
 	bool hasClear = !query.empty();
 	int clearW = hasClear ? P(s, 20) : 0;
+	int colSearchFontPx = std::max(7, P(s, 9.5f));
 	drawText(c_rect(sb.l + P(s, 23), sb.t, sb.width() - P(s, 23) - P(s, 8) - clearW, sb.height()),
-		query.empty() ? "搜索模块..." : query, fade(query.empty() ? kFaint : kText, ease),
-		ALIGN_LEFT | ALIGN_VCENTER, std::max(7, P(s, 9.5f)));
+		query.empty() ? "搜索模块..." : query, fade(query.empty() ? uiFaint() : uiText(), ease),
+		ALIGN_LEFT | ALIGN_VCENTER, colSearchFontPx);
 	if (focus && c.cursorVisible) {
-		int tw = 0;
-		for (unsigned char ch : query) tw += (ch < 0x80) ? P(s, 5) : P(s, 9);
-		int caretX = std::min(sb.l + P(s, 24) + tw, sb.r - P(s, 12) - clearW);
+		int tw = measureTextWidth(query, colSearchFontPx, 400);
+		int textLeft = sb.l + P(s, 23);
+		int caretX = textLeft + tw;
+		caretX = std::min(caretX, sb.r - P(s, 8) - clearW);
 		drawRect(c_rect(caretX, sb.t + P(s, 8), std::max(1, P(s, 1.5f)), sb.height() - P(s, 16)),
-			fade(kText, ease), 1);
+			fade(uiText(), ease), 1);
 	}
 	addHit(GuiContext::Hit::SearchBoxClick, sb);
 	if (hasClear) {
 		int cs = P(s, 15);
 		c_rect clear(sb.r - P(s, 9) - cs, sb.t + (sb.height() - cs) / 2, cs, cs);
-		drawRoundRect(clear, cs / 2, fade(CG_ARGB(20, 255, 255, 255), ease));
+		unsigned int clearBg = skinIsFrost() ? CG_ARGB(36, 30, 50, 80)
+			: (skinIsPixel() ? CG_ARGB(235, 28, 30, 38) : CG_ARGB(20, 255, 255, 255));
+		drawRoundRect(clear, skinIsPixel() ? 0 : cs / 2, fade(clearBg, ease));
 		drawLine((float)(clear.l + P(s, 4)), (float)(clear.t + P(s, 4)),
-			(float)(clear.r - P(s, 4)), (float)(clear.b - P(s, 4)), fade(kSub, ease), 1.2f);
+			(float)(clear.r - P(s, 4)), (float)(clear.b - P(s, 4)), fade(uiSub(), ease), 1.2f);
 		drawLine((float)(clear.r - P(s, 4)), (float)(clear.t + P(s, 4)),
-			(float)(clear.l + P(s, 4)), (float)(clear.b - P(s, 4)), fade(kSub, ease), 1.2f);
+			(float)(clear.l + P(s, 4)), (float)(clear.b - P(s, 4)), fade(uiSub(), ease), 1.2f);
 		addHit(GuiContext::Hit::ClearSearch, clear);
 	}
 
 	// 全部 / 已启用筛选
 	c_rect fb = L.filterBar;
-	drawRoundRect(fb, P(s, 8), CG_ARGB(54, 0, 0, 0));
-	strokeRoundRect(fb, P(s, 8), 1.0f, CG_ARGB(16, 255, 255, 255));
+	GuiStyleMode fm = curSkinMode();
+	int fbRad = fm == GuiStyleMode::Pixel ? 0 : R(s, 8);
+	unsigned int fbBg = fm == GuiStyleMode::Frost ? CG_ARGB(36, 40, 60, 90)
+		: (fm == GuiStyleMode::Neon ? CG_ARGB(190, 4, 5, 12)
+			: (fm == GuiStyleMode::Minimal ? CG_ARGB(44, 255, 255, 255) : CG_ARGB(54, 0, 0, 0)));
+	drawRoundRect(fb, fbRad, fbBg);
+	strokeRoundRect(fb, fbRad, fm == GuiStyleMode::Pixel ? 2.0f : 1.0f,
+		fm == GuiStyleMode::Pixel ? CG_ARGB(242, 8, 8, 10) : CG_ARGB(16, 255, 255, 255));
 	float ft = easeInOutCubic(c.filterAnim);
 	float fpos = (float)c.prevFilter + (float)(c.moduleFilter - c.prevFilter) * ft;
 	int glideL = L.filterAll.l + (int)((float)(L.filterActive.l - L.filterAll.l) * fpos + 0.5f);
 	c_rect glide(glideL, L.filterAll.t, L.filterAll.width(), L.filterAll.height());
-	drawRoundRectGradient(glide, P(s, 6),
+	drawRoundRectGradient(glide, fm == GuiStyleMode::Pixel ? 0 : R(s, 6),
 		fade(rgbaScaleAlpha(accent, 0.32f), ease), fade(rgbaScaleAlpha(accent2, 0.26f), ease), true);
-	strokeRoundRect(glide, P(s, 6), 1.0f, fade(rgbaScaleAlpha(accent, 0.28f), ease));
+	strokeRoundRect(glide, fm == GuiStyleMode::Pixel ? 0 : R(s, 6),
+		fm == GuiStyleMode::Pixel ? std::max(2.0f, s + 1.0f) : 1.0f,
+		fm == GuiStyleMode::Pixel ? fade(CG_ARGB(242, 8, 8, 10), ease) : fade(rgbaScaleAlpha(accent, 0.28f), ease));
 	c_rect chipsRc[2] = { L.filterAll, L.filterActive };
+	unsigned int selChipCol = fm == GuiStyleMode::Frost ? CG_RGB(20, 30, 46) : CG_RGB(255, 255, 255);
 	for (int i = 0; i < 2; ++i) {
 		bool selected = (i == c.moduleFilter);
 		bool chHover = chipsRc[i].contains(c.mouseX, c.mouseY);
-		if (!selected && chHover) drawRoundRect(chipsRc[i], P(s, 6), CG_ARGB(14, 255, 255, 255));
+		if (!selected && chHover) drawRoundRect(chipsRc[i], R(s, 6), CG_ARGB(14, 255, 255, 255));
 		std::string label = (i == 0 ? "全部 " : "已启用 ") + std::to_string(i == 0 ? baseCount : baseActive);
-		drawText(chipsRc[i], label, fade(selected ? CG_RGB(255, 255, 255) : kSub, ease),
+		drawText(chipsRc[i], label, fade(selected ? selChipCol : uiSub(), ease),
 			ALIGN_HCENTER | ALIGN_VCENTER, std::max(6, P(s, 7.5f)), selected ? 600 : 500);
 		addHit(GuiContext::Hit::FilterModules, chipsRc[i], nullptr, nullptr, i);
 	}
@@ -1030,15 +1603,19 @@ static void renderColumnsTopBar(const ColumnsLayout& L, const ThemeColor& tc, fl
 	{
 		c_rect mb = L.modeBtn;
 		bool mHover = mb.contains(c.mouseX, c.mouseY);
-		drawRoundRectGradient(mb, P(s, 10),
-			fade(mHover ? CG_ARGB(36, 255, 255, 255) : CG_ARGB(20, 255, 255, 255), ease),
-			fade(CG_ARGB(10, 255, 255, 255), ease), true);
-		strokeRoundRect(mb, P(s, 10), 1.0f,
+		bool px = skinIsPixel();
+		int mrad = R(s, 10);
+		unsigned int mbg = px ? CG_ARGB(245, 44, 46, 56)
+			: (skinIsFrost() ? (mHover ? CG_ARGB(52, 30, 50, 80) : CG_ARGB(28, 255, 255, 255))
+				: (mHover ? CG_ARGB(36, 255, 255, 255) : CG_ARGB(20, 255, 255, 255)));
+		drawRoundRect(mb, mrad, fade(mbg, ease));
+		if (px) drawRect(mb, fade(CG_ARGB(242, 8, 8, 10), ease), std::max(2, P(s, 2)));
+		else strokeRoundRect(mb, mrad, 1.0f,
 			fade(mHover ? rgbaScaleAlpha(accent, 0.55f) : CG_ARGB(30, 255, 255, 255), ease));
-		unsigned int ic = fade(mHover ? CG_RGB(255, 255, 255) : kSub, ease);
+		unsigned int ic = fade(mHover ? uiText() : uiSub(), ease);
 		int iw = P(s, 13), ih = P(s, 11);
 		c_rect panelIcon(mb.l + (mb.width() - iw) / 2, mb.t + (mb.height() - ih) / 2, iw, ih);
-		strokeRoundRect(panelIcon, P(s, 3), 1.0f, ic);
+		strokeRoundRect(panelIcon, R(s, 3), 1.0f, ic);
 		fillRect(c_rect(panelIcon.l + P(s, 3), panelIcon.t + 1, 1, panelIcon.height() - 2), ic);
 		addHit(GuiContext::Hit::ToggleGuiMode, mb);
 	}
@@ -1047,12 +1624,14 @@ static void renderColumnsTopBar(const ColumnsLayout& L, const ThemeColor& tc, fl
 	{
 		c_rect close = L.closeBtn;
 		bool closeHover = close.contains(c.mouseX, c.mouseY);
-		drawRoundRectGradient(close, P(s, 10),
-			fade(closeHover ? CG_ARGB(230, 235, 80, 105) : CG_ARGB(30, 255, 255, 255), ease),
-			fade(closeHover ? CG_ARGB(222, 170, 40, 66) : CG_ARGB(16, 255, 255, 255), ease), true);
-		strokeRoundRect(close, P(s, 10), 1.0f,
+		bool px = skinIsPixel();
+		int crad = R(s, 10);
+		drawRoundRect(close, crad, fade(closeHover ? CG_ARGB(230, 235, 80, 105)
+			: (skinIsFrost() ? CG_ARGB(28, 255, 255, 255) : CG_ARGB(30, 255, 255, 255)), ease));
+		if (px) drawRect(close, fade(CG_ARGB(242, 8, 8, 10), ease), std::max(2, P(s, 2)));
+		else strokeRoundRect(close, crad, 1.0f,
 			fade(closeHover ? CG_ARGB(70, 255, 255, 255) : CG_ARGB(38, 255, 255, 255), ease));
-		unsigned int xCol = fade(closeHover ? CG_RGB(255, 255, 255) : kSub, ease);
+		unsigned int xCol = fade(closeHover ? CG_RGB(255, 255, 255) : uiSub(), ease);
 		drawLine((float)(close.l + P(s, 11)), (float)(close.t + P(s, 11)),
 			(float)(close.r - P(s, 11)), (float)(close.b - P(s, 11)), xCol, 1.5f);
 		drawLine((float)(close.r - P(s, 11)), (float)(close.t + P(s, 11)),
@@ -1074,7 +1653,9 @@ void renderClickGuiColumns() {
 	tc.text = fade(tc.text, ease);
 	tc.sub = fade(tc.sub, ease);
 	unsigned int accent = tc.accent;
-	unsigned int accent2 = rgbaLerp(accent, CG_RGB(80, 170, 255), 0.42f);
+	unsigned int accent2 = skinAccent2(accent, c.style);
+	unsigned int pt = skinPanelTint(c.style);
+	unsigned int surf = skinSurfaceTint(c.style);
 	bool bgActive = backgroundShaderActive();
 	float glass = std::clamp(c.appearance.glassOpacity, 0.0f, 1.0f);
 	std::string query = searchText;
@@ -1100,44 +1681,96 @@ void renderClickGuiColumns() {
 			: (query.empty() ? "通过 Registry::add 添加功能模块" : "换个关键词试试，或按 ESC 清除搜索");
 		int cw = P(s, 330), ch = P(s, 104);
 		c_rect card((c.w - cw) / 2, L.topBar.b + 1 + P(s, 52), cw, ch);
-		drawSoftShadow(card, P(s, 18), P(s, 18), fade(CG_ARGB(130, 0, 0, 0), ease));
-		drawRoundRectGradient(card, P(s, 18), CG_ARGB(246, 27, 29, 42), CG_ARGB(242, 14, 15, 23), true);
-		strokeRoundRect(card, P(s, 18), 1.0f, rgbaScaleAlpha(accent, 0.30f));
+		int cardRad = R(s, 18);
+		skinShadow(card, cardRad, P(s, 18), fade(CG_ARGB(130, 0, 0, 0), ease), ease, accent);
+		GuiStyleMode em = curSkinMode();
+		if (em == GuiStyleMode::Pixel) {
+			drawPixelFrame(card, ease, s, withAlpha(rgbaScaleRgb(surf, 1.08f), 248),
+				withAlpha(rgbaScaleRgb(surf, 0.62f), 248), accent, false);
+		} else if (em == GuiStyleMode::Minimal) {
+			drawRoundRect(card, cardRad, fade(withAlpha(rgbaScaleRgb(surf, 0.86f), 242), ease));
+			strokeRoundRect(card, cardRad, 1.0f, fade(CG_ARGB(70, 255, 255, 255), ease));
+		} else if (em == GuiStyleMode::Neon) {
+			drawRoundRectGradient(card, cardRad, fade(withAlpha(rgbaScaleRgb(surf, 0.9f), 238), ease),
+				fade(withAlpha(rgbaScaleRgb(pt, 0.72f), 234), ease), true);
+			drawScanlines(card, ease, s, accent, 22);
+			strokeRoundRect(card, cardRad, 2.0f, fade(accent, ease));
+		} else if (em == GuiStyleMode::Frost) {
+			drawRoundRectGradient(card, cardRad, fade(withAlpha(rgbaScaleRgb(surf, 1.02f), 248), ease),
+				fade(withAlpha(rgbaScaleRgb(surf, 0.9f), 244), ease), true);
+			strokeRoundRect(card, cardRad, 1.5f, fade(CG_ARGB(90, 50, 70, 100), ease));
+		} else {
+			drawRoundRectGradient(card, cardRad, fade(withAlpha(rgbaScaleRgb(surf, 0.98f), 246), ease),
+				fade(withAlpha(rgbaScaleRgb(pt, 1.2f), 242), ease), true);
+			strokeRoundRect(card, cardRad, em == GuiStyleMode::Velvet ? 1.6f : 1.0f, fade(rgbaScaleAlpha(accent, 0.34f), ease));
+		}
 		int orb = P(s, 38);
 		c_rect orbRc(card.l + P(s, 20), card.t + (ch - orb) / 2, orb, orb);
-		drawRoundRect(orbRc, P(s, 12), rgbaScaleAlpha(accent, 0.13f));
-		strokeRoundRect(orbRc, P(s, 12), 1.0f, rgbaScaleAlpha(accent, 0.28f));
+		drawRoundRect(orbRc, R(s, 12), rgbaScaleAlpha(accent, 0.13f));
+		strokeRoundRect(orbRc, R(s, 12), 1.0f, rgbaScaleAlpha(accent, 0.28f));
 		drawSearchGlyph(orbRc.l + orb / 2, orbRc.t + orb / 2, P(s, 6), accent, ease * 0.9f);
 		drawText(c_rect(orbRc.r + P(s, 14), card.t + P(s, 24), cw - orb - P(s, 52), P(s, 24)),
-			title, fade(kText, ease), ALIGN_LEFT | ALIGN_VCENTER, std::max(9, P(s, 12)), 600);
+			title, fade(uiText(), ease), ALIGN_LEFT | ALIGN_VCENTER, std::max(9, P(s, 12)), 600);
 		drawText(c_rect(orbRc.r + P(s, 14), card.t + P(s, 50), cw - orb - P(s, 52), P(s, 22)),
-			sub, fade(kSub, ease), ALIGN_LEFT | ALIGN_VCENTER, std::max(7, P(s, 9)));
+			sub, fade(uiSub(), ease), ALIGN_LEFT | ALIGN_VCENTER, std::max(7, P(s, 9)));
 		unionRect(c.contentRect, inflateRect(card, P(s, 14)));
 		c.clipRect = savedClip;
 		return;
 	}
 
 	// 每条竖栏
-	int colRad = P(s, 18);
+	GuiStyleMode cm = curSkinMode();
+	int colRad = R(s, 18);
 	for (const auto& col : L.columns) {
 		if (col.rect.r < 0 || col.rect.l > c.w || col.rect.b < 0 || col.rect.t > c.h) continue;
 		unsigned int catCol = accentForCategory((size_t)col.catIndex);
-		drawSoftShadow(col.rect, colRad, P(s, 18), fade(CG_ARGB(150, 0, 0, 0), ease));
-		if (bgActive) {
-			int topA = (int)(40.0f + 150.0f * glass + 0.5f);
-			int botA = (int)(20.0f + 130.0f * glass + 0.5f);
-			drawRoundRectGradient(col.rect, colRad, fade(CG_ARGB(topA, 6, 7, 12), ease),
-				fade(CG_ARGB(botA, 5, 6, 10), ease), true);
+		skinShadow(col.rect, colRad, P(s, 18), fade(CG_ARGB(150, 0, 0, 0), ease), ease, accent);
+		if (cm == GuiStyleMode::Pixel) {
+			drawPixelFrame(col.rect, ease, s, withAlpha(rgbaScaleRgb(pt, 1.10f), 248),
+				withAlpha(rgbaScaleRgb(pt, 0.72f), 248), accent, false);
+			drawPixelTexture(col.rect, ease, s, CG_RGB(255, 255, 255), 9);
+			drawPixelTexture(col.rect, ease, s, catCol, 18);
+		} else if (cm == GuiStyleMode::Minimal) {
+			drawRoundRect(col.rect, colRad, fade(withAlpha(rgbaScaleRgb(pt, 1.04f), 242), ease));
+			drawRoundRectGradient(col.rect, colRad, fade(rgbaScaleAlpha(catCol, 0.07f), ease), withAlpha(catCol, 0), true);
+			strokeRoundRect(col.rect, colRad, 1.0f, fade(CG_ARGB(70, 255, 255, 255), ease));
+		} else if (cm == GuiStyleMode::Neon) {
+			drawRoundRectGradient(col.rect, colRad, fade(withAlpha(rgbaScaleRgb(pt, 1.12f), 238), ease),
+				fade(withAlpha(rgbaScaleRgb(pt, 0.70f), 234), ease), true);
+			drawRoundRectGradient(col.rect, colRad, fade(rgbaScaleAlpha(catCol, 0.16f), ease), withAlpha(catCol, 0), true);
+			drawScanlines(col.rect, ease, s, accent, 22);
+			strokeRoundRect(col.rect, colRad, 2.0f, fade(rgbaLerp(accent, catCol, 0.35f), ease));
+		} else if (cm == GuiStyleMode::Frost) {
+			int topA = bgActive ? (int)(224.0f + 18.0f * glass + 0.5f) : 249;
+			int botA = bgActive ? (int)(212.0f + 22.0f * glass + 0.5f) : 245;
+			drawRoundRectGradient(col.rect, colRad, fade(withAlpha(rgbaScaleRgb(pt, 1.16f), topA), ease),
+				fade(withAlpha(rgbaScaleRgb(pt, 0.93f), botA), ease), true);
+			drawRoundRectGradient(col.rect, colRad, fade(rgbaScaleAlpha(catCol, 0.08f), ease), withAlpha(catCol, 0), true);
+			strokeRoundRect(col.rect, colRad, 1.5f, fade(rgbaLerp(CG_ARGB(96, 50, 70, 100), catCol, 0.25f), ease));
+			fillRect(c_rect(col.rect.l + colRad, col.rect.t + 1,
+				std::max(0, col.rect.width() - colRad * 2), 1), fade(CG_ARGB(170, 255, 255, 255), ease));
 		} else {
-			drawRoundRectGradient(col.rect, colRad, fade(CG_ARGB(248, 28, 30, 44), ease),
-				fade(CG_ARGB(242, 14, 15, 23), ease), true);
+			if (bgActive) {
+				int topA = (int)(40.0f + 150.0f * glass + 0.5f);
+				int botA = (int)(20.0f + 130.0f * glass + 0.5f);
+				drawRoundRectGradient(col.rect, colRad, fade(withAlpha(pt, topA), ease),
+					fade(withAlpha(rgbaScaleRgb(pt, 0.82f), botA), ease), true);
+			} else {
+				drawRoundRectGradient(col.rect, colRad, fade(withAlpha(rgbaScaleRgb(surf, 0.82f), 248), ease),
+					fade(withAlpha(rgbaScaleRgb(pt, 1.35f), 242), ease), true);
+			}
+			// 分类色雾
+			drawRoundRectGradient(col.rect, colRad, fade(rgbaScaleAlpha(catCol, 0.13f), ease),
+				withAlpha(catCol, 0), true);
+			strokeRoundRect(col.rect, colRad, cm == GuiStyleMode::Velvet ? 2.0f : 1.0f,
+				fade(cm == GuiStyleMode::Velvet ? rgbaScaleAlpha(accent, 0.48f)
+					: rgbaLerp(CG_ARGB(70, 255, 255, 255), accent, 0.25f), ease));
+			if (cm == GuiStyleMode::Velvet)
+				strokeRoundRect(c_rect(col.rect.l + 4, col.rect.t + 4, col.rect.width() - 8, col.rect.height() - 8),
+					std::max(1, colRad - 4), 1.0f, fade(CG_ARGB(46, 255, 255, 255), ease));
+			fillRect(c_rect(col.rect.l + colRad, col.rect.t + 1,
+				std::max(0, col.rect.width() - colRad * 2), 1), fade(CG_ARGB(32, 255, 255, 255), ease));
 		}
-		// 分类色雾
-		drawRoundRectGradient(col.rect, colRad, fade(rgbaScaleAlpha(catCol, 0.13f), ease),
-			withAlpha(catCol, 0), true);
-		strokeRoundRect(col.rect, colRad, 1.0f, fade(rgbaLerp(CG_ARGB(70, 255, 255, 255), accent, 0.25f), ease));
-		fillRect(c_rect(col.rect.l + colRad, col.rect.t + 1,
-			std::max(0, col.rect.width() - colRad * 2), 1), fade(CG_ARGB(32, 255, 255, 255), ease));
 
 		// 表头
 		c_rect hd = col.header;
@@ -1152,7 +1785,7 @@ void renderClickGuiColumns() {
 		int titleX = dotRc.r + P(s, 8);
 		int titleW = countRc.l - titleX - P(s, 6);
 		drawText(c_rect(titleX, hd.t + P(s, 6), std::max(P(s, 24), titleW), P(s, 28)), catName,
-			fade(kText, ease), ALIGN_LEFT | ALIGN_VCENTER, std::max(10, P(s, 14)), 700);
+			fade(uiText(), ease), ALIGN_LEFT | ALIGN_VCENTER, std::max(10, P(s, 14)), 700);
 		// 该列可见模块计数
 		int colTotal = 0, colActive = 0;
 		for (auto* f : Registry::instance().allFeatures()) {
@@ -1164,8 +1797,8 @@ void renderClickGuiColumns() {
 		}
 		char cb[16];
 		std::snprintf(cb, sizeof(cb), "%d/%d", colActive, colTotal);
-		drawRoundRect(countRc, P(s, 6), fade(CG_ARGB(18, 255, 255, 255), ease));
-		drawText(countRc, cb, fade(colActive > 0 ? kText : kFaint, ease),
+		drawRoundRect(countRc, R(s, 6), fade(skinIsFrost() ? CG_ARGB(26, 40, 60, 95) : CG_ARGB(18, 255, 255, 255), ease));
+		drawText(countRc, cb, fade(colActive > 0 ? uiText() : uiFaint(), ease),
 			ALIGN_HCENTER | ALIGN_VCENTER, std::max(6, P(s, 7.5f)), 600);
 		fillRect(c_rect(hd.l + P(s, 12), hd.b, std::max(0, hd.width() - P(s, 24)), 1),
 			fade(CG_ARGB(20, 255, 255, 255), ease));
@@ -1184,17 +1817,18 @@ void renderClickGuiColumns() {
 			yy += fh;
 			if (yy > col.viewport.b) break;
 		}
-		// 列内滚动渐隐
+		// 列内滚动渐隐（底色跟随当前显示模式）
 		if (col.totalH > viewH) {
 			int fadeH = P(s, 12);
+			unsigned int fadeBase = rgbaScaleRgb(pt, cm == GuiStyleMode::Frost ? 1.02f : 1.05f);
 			if (col.scrollY > 0) {
 				drawRoundRectGradient(c_rect(col.viewport.l, col.viewport.t, col.viewport.width(), fadeH), 0,
-					fade(CG_ARGB(105, 5, 6, 10), ease), CG_ARGB(0, 5, 6, 10), true);
+					fade(withAlpha(fadeBase, 118), ease), withAlpha(fadeBase, 0), true);
 			}
 			if (col.scrollY + viewH < col.totalH) {
 				drawRoundRectGradient(c_rect(col.viewport.l, col.viewport.b - fadeH + 1,
-					col.viewport.width(), fadeH), 0, CG_ARGB(0, 5, 6, 10),
-					fade(CG_ARGB(105, 5, 6, 10), ease), true);
+					col.viewport.width(), fadeH), 0, withAlpha(fadeBase, 0),
+					fade(withAlpha(fadeBase, 118), ease), true);
 			}
 		}
 		c.clipRect = savedClip;
@@ -1205,7 +1839,7 @@ void renderClickGuiColumns() {
 			int barH = std::max(P(s, 22), viewH * viewH / col.totalH);
 			int barPos = (viewH - barH) * col.scrollY / std::max(1, col.totalH - viewH);
 			c_rect bar(col.rect.r - P(s, 7), col.viewport.t + barPos, barW, barH);
-			drawRoundRectGradient(bar, barW / 2, fade(accent, ease * 0.9f), fade(accent2, ease * 0.9f), true);
+			drawRoundRectGradient(bar, skinIsPixel() ? 0 : barW / 2, fade(accent, ease * 0.9f), fade(accent2, ease * 0.9f), true);
 			addHit(GuiContext::Hit::ColumnScrollBar, bar, nullptr, nullptr, col.catIndex);
 		}
 		unionRect(c.contentRect, inflateRect(col.rect, P(s, 20)));
@@ -1312,38 +1946,108 @@ void renderClickGui() {
 	tc.text = fade(tc.text, ease);
 	tc.sub = fade(tc.sub, ease);
 	unsigned int accent = tc.accent;
-	unsigned int accent2 = rgbaLerp(accent, CG_RGB(80, 170, 255), 0.42f);
+	unsigned int accent2 = skinAccent2(accent, c.style);
+	unsigned int pt = skinPanelTint(c.style);
+	unsigned int surf = skinSurfaceTint(c.style);
 	float glass = std::clamp(c.appearance.glassOpacity, 0.0f, 1.0f);
 
 	// 面板投影与底色（阴影必须在设置内容裁剪之前）
-	drawSoftShadow(panel, (int)L.radius, P(s, 28), fade(CG_ARGB(175, 0, 0, 0), ease));
-	if (backgroundShaderActive()) {
-		// 深色玻璃遮罩：让极光作为“底层光”透出，同时保证文字对比度
-		int topA = (int)(40.0f + 160.0f * glass + 0.5f);
-		int botA = (int)(20.0f + 140.0f * glass + 0.5f);
+	GuiStyleMode panelMode = curSkinMode();
+	skinShadow(panel, (int)L.radius, P(s, 28), fade(CG_ARGB(175, 0, 0, 0), ease), ease, accent);
+	if (panelMode == GuiStyleMode::Pixel) {
+		// MC 像素：方块底板 + 抖动纹理 + 黑色粗边 + 斜面
+		drawRoundRectGradient(panel, 0,
+			fade(withAlpha(rgbaScaleRgb(pt, 1.10f), 248), ease),
+			fade(withAlpha(rgbaScaleRgb(pt, 0.72f), 248), ease), true);
+		drawPixelTexture(panel, ease, s, CG_RGB(255, 255, 255), 9);
+		drawPixelTexture(panel, ease, s, CG_RGB(0, 0, 0), 10);
+		int bw = std::max(2, P(s, 3));
+		drawRect(panel, fade(CG_ARGB(245, 8, 8, 10), ease), bw);
+		int th = std::max(1, P(s, 3));
+		fillRect(c_rect(panel.l + bw, panel.t + bw, panel.width() - bw * 2, th), fade(CG_ARGB(112, 255, 255, 255), ease));
+		fillRect(c_rect(panel.l + bw, panel.t + bw, th, panel.height() - bw * 2), fade(CG_ARGB(112, 255, 255, 255), ease));
+		fillRect(c_rect(panel.l + bw, panel.b - bw - th + 1, panel.width() - bw * 2, th), fade(CG_ARGB(125, 0, 0, 0), ease));
+		fillRect(c_rect(panel.r - bw - th + 1, panel.t + bw, th, panel.height() - bw * 2), fade(CG_ARGB(125, 0, 0, 0), ease));
+	} else if (panelMode == GuiStyleMode::Minimal) {
+		// 极简：纯色平面 + 1px 细描边，无渐变
+		drawRoundRect(panel, (int)L.radius, fade(withAlpha(rgbaScaleRgb(pt, 1.04f), 242), ease));
+		strokeRoundRect(panel, (int)L.radius, 1.0f, fade(CG_ARGB(70, 255, 255, 255), ease));
+	} else if (panelMode == GuiStyleMode::Neon) {
+		// 霓虹：近黑底 + 扫描线 + 霓虹双层描边
 		drawRoundRectGradient(panel, (int)L.radius,
-			fade(CG_ARGB(topA, 6, 7, 12), ease), fade(CG_ARGB(botA, 5, 6, 10), ease), true);
+			fade(withAlpha(rgbaScaleRgb(pt, 1.12f), 238), ease),
+			fade(withAlpha(rgbaScaleRgb(pt, 0.70f), 234), ease), true);
+		drawScanlines(panel, ease, s, accent, 26);
+		strokeRoundRect(panel, (int)L.radius, 2.0f, fade(accent, ease));
+		strokeRoundRect(c_rect(panel.l + 3, panel.t + 3, panel.width() - 6, panel.height() - 6),
+			std::max(1, (int)L.radius - 2), 1.0f, fade(CG_ARGB(44, 255, 255, 255), ease));
+	} else if (panelMode == GuiStyleMode::Frost) {
+		// 霜白：浅色磨砂面板（高不透明度保证深色文字可读）
+		if (backgroundShaderActive()) {
+			int topA = (int)(222.0f + 20.0f * glass + 0.5f);
+			int botA = (int)(210.0f + 24.0f * glass + 0.5f);
+			drawRoundRectGradient(panel, (int)L.radius,
+				fade(withAlpha(rgbaScaleRgb(pt, 1.14f), topA), ease),
+				fade(withAlpha(rgbaScaleRgb(pt, 0.92f), botA), ease), true);
+		} else {
+			drawRoundRectGradient(panel, (int)L.radius,
+				fade(withAlpha(rgbaScaleRgb(pt, 1.18f), 250), ease),
+				fade(withAlpha(rgbaScaleRgb(pt, 0.94f), 246), ease), true);
+		}
+		strokeRoundRect(panel, (int)L.radius, 1.5f, fade(CG_ARGB(96, 50, 70, 100), ease));
+		fillRect(c_rect(panel.l + (int)L.radius, panel.t + 1,
+			panel.width() - (int)L.radius * 2, 1), fade(CG_ARGB(180, 255, 255, 255), ease));
 	} else {
-		drawRoundRectGradient(panel, (int)L.radius,
-			fade(CG_ARGB(250, 28, 30, 44), ease), fade(CG_ARGB(246, 15, 16, 24), ease), true);
+		if (backgroundShaderActive()) {
+			// 深色玻璃遮罩：让极光作为“底层光”透出，同时保证文字对比度
+			int topA = (int)(40.0f + 160.0f * glass + 0.5f);
+			int botA = (int)(20.0f + 140.0f * glass + 0.5f);
+			drawRoundRectGradient(panel, (int)L.radius,
+				fade(withAlpha(pt, topA), ease), fade(withAlpha(rgbaScaleRgb(pt, 0.82f), botA), ease), true);
+		} else {
+			drawRoundRectGradient(panel, (int)L.radius,
+				fade(withAlpha(rgbaScaleRgb(surf, 0.82f), 250), ease),
+				fade(withAlpha(rgbaScaleRgb(pt, 1.35f), 246), ease), true);
+		}
+		strokeRoundRect(panel, (int)L.radius, panelMode == GuiStyleMode::Velvet ? 2.0f : 1.0f,
+			fade(panelMode == GuiStyleMode::Velvet ? rgbaScaleAlpha(accent, 0.48f)
+				: rgbaLerp(CG_ARGB(70, 255, 255, 255), tc.accent, 0.28f), ease));
+		if (panelMode == GuiStyleMode::Velvet)
+			strokeRoundRect(c_rect(panel.l + 4, panel.t + 4, panel.width() - 8, panel.height() - 8),
+				std::max(1, (int)L.radius - 4), 1.0f, fade(CG_ARGB(46, 255, 255, 255), ease));
+		fillRect(c_rect(panel.l + (int)L.radius, panel.t + 1,
+			panel.width() - (int)L.radius * 2, 1), fade(CG_ARGB(30, 255, 255, 255), ease));
 	}
-	// 侧栏压暗（横向渐变，避免方形边角破坏圆角面板）
+	// 侧栏压暗 / 分隔
 	if (L.sidebar.width() > 8) {
-		int sideA = (int)(60.0f + 170.0f * glass + 0.5f);
-		drawRoundRectGradient(panel, (int)L.radius,
-			fade(CG_ARGB(sideA, 6, 7, 11), ease), CG_ARGB(0, 6, 7, 11), false);
-		fillRect(c_rect(L.sidebar.r, panel.t + P(s, 16), 1, panel.height() - P(s, 32)),
-			fade(CG_ARGB(26, 255, 255, 255), ease));
+		if (panelMode == GuiStyleMode::Frost) {
+			int sideA = (int)(22.0f + 18.0f * glass + 0.5f);
+			drawRoundRectGradient(panel, (int)L.radius,
+				fade(withAlpha(rgbaScaleRgb(pt, 0.86f), sideA), ease), withAlpha(pt, 0), false);
+			fillRect(c_rect(L.sidebar.r, panel.t + P(s, 16), 1, panel.height() - P(s, 32)),
+				fade(CG_ARGB(70, 50, 70, 100), ease));
+		} else if (panelMode == GuiStyleMode::Minimal) {
+			int sideA = (int)(34.0f + 40.0f * glass + 0.5f);
+			drawRoundRectGradient(panel, (int)L.radius,
+				fade(withAlpha(CG_RGB(0, 0, 0), sideA), ease), withAlpha(CG_RGB(0, 0, 0), 0), false);
+			fillRect(c_rect(L.sidebar.r, panel.t + 8, 1, panel.height() - 16),
+				fade(CG_ARGB(40, 255, 255, 255), ease));
+		} else if (panelMode == GuiStyleMode::Pixel) {
+			fillRect(c_rect(L.sidebar.r, panel.t + P(s, 10), std::max(2, P(s, 3)), panel.height() - P(s, 20)),
+				fade(CG_ARGB(80, 0, 0, 0), ease));
+		} else {
+			int sideA = (int)(60.0f + 170.0f * glass + 0.5f);
+			drawRoundRectGradient(panel, (int)L.radius,
+				fade(withAlpha(rgbaScaleRgb(pt, 0.9f), sideA), ease), withAlpha(pt, 0), false);
+			fillRect(c_rect(L.sidebar.r, panel.t + P(s, 16), 1, panel.height() - P(s, 32)),
+				fade(panelMode == GuiStyleMode::Neon ? withAlpha(accent, 70) : CG_ARGB(26, 255, 255, 255), ease));
+		}
 	}
-	strokeRoundRect(panel, (int)L.radius, 1.0f,
-		fade(rgbaLerp(CG_ARGB(70, 255, 255, 255), tc.accent, 0.28f), ease));
-	fillRect(c_rect(panel.l + (int)L.radius, panel.t + 1,
-		panel.width() - (int)L.radius * 2, 1), fade(CG_ARGB(30, 255, 255, 255), ease));
 
 	// 顶部拖动把手
 	{
 		c_rect handle(panel.l + panel.width() / 2 - P(s, 20), panel.t + P(s, 6), P(s, 40), P(s, 4));
-		drawRoundRect(handle, P(s, 2), fade(CG_ARGB(34, 255, 255, 255), ease));
+		drawRoundRect(handle, R(s, 2), fade(CG_ARGB(34, 255, 255, 255), ease));
 		addHit(GuiContext::Hit::DragPanel,
 			c_rect(handle.l - P(s, 16), panel.t + 1, handle.width() + P(s, 32), P(s, 18)));
 	}
@@ -1354,17 +2058,15 @@ void renderClickGui() {
 		c_rect brand = L.brand;
 		int logo = P(s, 40);
 		c_rect logoRc(brand.l, brand.t + (brand.height() - logo) / 2, logo, logo);
-		drawRoundRectGradient(logoRc, P(s, 13),
-			fade(rgbaLerp(accent, CG_RGB(255, 255, 255), 0.16f), ease),
-			fade(accent2, ease), true);
-		strokeRoundRect(logoRc, P(s, 13), 1.0f, fade(CG_ARGB(70, 255, 255, 255), ease));
-		drawText(logoRc, "C", fade(CG_RGB(255, 255, 255), ease),
+		drawLogoBg(logoRc, s, ease, accent, accent2, 13.0f);
+		unsigned int logoText = (skinIsMinimal() || skinIsNeon()) ? accent : CG_RGB(255, 255, 255);
+		drawText(logoRc, "C", fade(logoText, ease),
 			ALIGN_HCENTER | ALIGN_VCENTER, P(s, 20), 700);
 
 		int nameX = logoRc.r + P(s, 11);
 		int nameY = logoRc.t + P(s, 2);
 		drawText(c_rect(nameX, nameY, brand.r - nameX, P(s, 20)), "CClickGUI",
-			fade(kText, ease), ALIGN_LEFT | ALIGN_VCENTER, std::max(9, P(s, 14.5f)), 700);
+			fade(uiText(), ease), ALIGN_LEFT | ALIGN_VCENTER, std::max(9, P(s, 14.5f)), 700);
 		// NOVA 徽标
 		int badgeW = P(s, 30), badgeH = P(s, 12);
 		int nameW = P(s, 70);
@@ -1376,7 +2078,7 @@ void renderClickGui() {
 				std::max(5, P(s, 6.5f)), 700);
 		}
 		drawText(c_rect(nameX, logoRc.t + P(s, 22), brand.r - nameX, P(s, 14)),
-			"v" CGUI_VERSION_STRING " · GPU INTERFACE", fade(kFaint, ease),
+			"v" CGUI_VERSION_STRING " · NOVA", fade(uiFaint(), ease),
 			ALIGN_LEFT | ALIGN_VCENTER, std::max(6, P(s, 7.5f)), 600);
 		addHit(GuiContext::Hit::DragPanel, brand);
 	}
@@ -1386,10 +2088,10 @@ void renderClickGui() {
 		auto cats = Registry::instance().categories();
 		int totalCat = (int)cats.size();
 		drawText(c_rect(L.navX, L.navTop - P(s, 24), L.navW, P(s, 14)), "CATEGORIES",
-			fade(rgbaScaleAlpha(kText, 0.55f), ease), ALIGN_LEFT | ALIGN_VCENTER, std::max(6, P(s, 7.5f)), 700);
+			fade(rgbaScaleAlpha(uiText(), 0.55f), ease), ALIGN_LEFT | ALIGN_VCENTER, std::max(6, P(s, 7.5f)), 700);
 		char totalBuf[8]; std::snprintf(totalBuf, sizeof(totalBuf), "%02d", totalCat);
 		drawText(c_rect(L.navX, L.navTop - P(s, 24), L.navW, P(s, 14)), totalBuf,
-			fade(kFaint, ease), ALIGN_RIGHT | ALIGN_VCENTER, std::max(6, P(s, 7.5f)), 600);
+			fade(uiFaint(), ease), ALIGN_RIGHT | ALIGN_VCENTER, std::max(6, P(s, 7.5f)), 600);
 
 		c.clipRect = intersectRect(savedClip, L.navClip);
 		int stride = L.navItemH + L.navGap;
@@ -1408,14 +2110,25 @@ void renderClickGui() {
 		int gliderY = srcY + (int)((float)(selY - srcY) * ct + 0.5f);
 		if (totalCat > 0) {
 			c_rect glider(L.navX, gliderY, L.navW, L.navItemH);
-			drawRoundRect(inflateRect(glider, P(s, 3)), P(s, 15),
-				fade(rgbaScaleAlpha(tc.accent, 0.13f), ease));
-			drawRoundRectGradient(glider, P(s, 13),
+			if (!skinIsMinimal() && !skinIsPixel())
+				drawRoundRect(inflateRect(glider, P(s, 3)), R(s, 15),
+					fade(rgbaScaleAlpha(tc.accent, 0.13f), ease));
+			drawRoundRectGradient(glider, R(s, 13),
 				fade(rgbaLerp(accent, CG_RGB(255, 255, 255), 0.10f), ease),
 				fade(accent2, ease), true);
-			strokeRoundRect(glider, P(s, 13), 1.0f, fade(CG_ARGB(54, 255, 255, 255), ease));
-			fillRect(c_rect(glider.l + P(s, 10), glider.t + 1,
-				glider.width() - P(s, 20), 1), fade(CG_ARGB(52, 255, 255, 255), ease));
+			if (skinIsPixel()) {
+				drawRect(glider, fade(CG_ARGB(242, 8, 8, 10), ease), std::max(2, P(s, 2)));
+				fillRect(c_rect(glider.l + P(s, 3), glider.t + P(s, 3), glider.width() - P(s, 6), std::max(1, P(s, 2))),
+					fade(CG_ARGB(100, 255, 255, 255), ease));
+			} else if (skinIsNeon()) {
+				strokeRoundRect(glider, R(s, 13), 1.5f, fade(accent, ease));
+				drawSoftShadow(glider, R(s, 13), P(s, 9), fade(rgbaScaleAlpha(accent, 0.40f), ease));
+			} else {
+				strokeRoundRect(glider, R(s, 13), skinIsVelvet() ? 1.6f : 1.0f,
+					fade(skinIsFrost() ? rgbaScaleAlpha(accent, 0.55f) : CG_ARGB(54, 255, 255, 255), ease));
+				fillRect(c_rect(glider.l + R(s, 10), glider.t + 1,
+					glider.width() - R(s, 20), 1), fade(CG_ARGB(52, 255, 255, 255), ease));
+			}
 		}
 
 		for (int i = 0; i < totalCat; ++i) {
@@ -1424,17 +2137,18 @@ void renderClickGui() {
 			if (item.b < L.navClip.t || item.t > L.navClip.b) continue;
 			bool selected = (i == c.selCat);
 			bool hover = item.contains(c.mouseX, c.mouseY) && L.navClip.contains(c.mouseX, c.mouseY);
-			if (!selected && hover) drawRoundRect(item, P(s, 13), CG_ARGB(16, 255, 255, 255));
+			unsigned int selText = selected ? onAccentText(accent) : uiSub();
+			if (!selected && hover) drawRoundRect(item, R(s, 13), CG_ARGB(16, 255, 255, 255));
 
 			int idxX = item.l + P(s, 13);
 			drawText(c_rect(idxX, item.t, P(s, 18), item.height()),
 				(i + 1 < 10 ? "0" : "") + std::to_string(i + 1),
-				fade(selected ? CG_RGB(255, 255, 255) : kFaint, ease * (selected ? 0.9f : 0.75f)),
+				fade(selected ? selText : uiFaint(), ease * (selected ? 0.9f : 0.75f)),
 				ALIGN_LEFT | ALIGN_VCENTER, std::max(6, P(s, 8)), 600);
 
 			int dot = P(s, 6);
 			c_rect dotRc(item.l + P(s, 35), item.t + (item.height() - dot) / 2, dot, dot);
-			unsigned int dotCol = selected ? CG_RGB(255, 255, 255) : accentForCategory((size_t)i);
+			unsigned int dotCol = selected ? selText : accentForCategory((size_t)i);
 			drawRoundRect(dotRc, dot / 2, fade(dotCol, ease));
 			if (!selected) {
 				drawRoundRect(inflateRect(dotRc, P(s, 2)), (dot + P(s, 4)) / 2,
@@ -1447,16 +2161,17 @@ void renderClickGui() {
 			int nameX = item.l + P(s, 48);
 			int nameW = countRc.l - nameX - P(s, 6);
 			drawText(c_rect(nameX, item.t, std::max(P(s, 20), nameW), item.height()), cats[i],
-				fade(selected ? CG_RGB(255, 255, 255) : kSub, ease),
+				fade(selected ? selText : uiSub(), ease),
 				ALIGN_LEFT | ALIGN_VCENTER, std::max(8, P(s, 12.5f)), selected ? 600 : 400);
-			drawRoundRect(countRc, P(s, 5),
-				fade(selected ? CG_ARGB(60, 255, 255, 255) : CG_ARGB(22, 255, 255, 255), ease));
+			drawRoundRect(countRc, R(s, 5),
+				fade(selected ? (skinIsFrost() ? CG_ARGB(44, 20, 30, 45) : CG_ARGB(60, 255, 255, 255))
+					: (skinIsMinimal() || skinIsPixel() ? CG_ARGB(18, 255, 255, 255) : CG_ARGB(22, 255, 255, 255)), ease));
 			char cb[8];
 			int itemCount = 0;
 			for (auto* feat : Registry::instance().allFeatures())
 				if (feat && feat->visibleInClickGui && feat->category == cats[i]) ++itemCount;
 			std::snprintf(cb, sizeof(cb), "%02d", itemCount);
-			drawText(countRc, cb, fade(selected ? CG_RGB(255, 255, 255) : kFaint, ease),
+			drawText(countRc, cb, fade(selected ? selText : uiFaint(), ease),
 				ALIGN_HCENTER | ALIGN_VCENTER, std::max(6, P(s, 7.5f)), 600);
 
 			addHit(GuiContext::Hit::SelectCat, item, nullptr, nullptr, i, 0, "");
@@ -1473,28 +2188,22 @@ void renderClickGui() {
 		c.clipRect = L.sidebar;
 	}
 
-	// ======================= 侧栏：底部状态 =======================
+	// ======================= 侧栏：底部快捷键提示 =======================
 	{
-		c_rect foot(L.navX, panel.b - P(s, 18) - P(s, 58), L.navW, P(s, 58));
-		drawRoundRectGradient(foot, P(s, 14),
+		c_rect foot(L.navX, panel.b - P(s, 18) - P(s, 40), L.navW, P(s, 40));
+		drawRoundRectGradient(foot, R(s, 12),
 			fade(CG_ARGB(22, 255, 255, 255), ease), fade(CG_ARGB(10, 255, 255, 255), ease), true);
-		strokeRoundRect(foot, P(s, 14), 1.0f, fade(CG_ARGB(28, 255, 255, 255), ease));
-		int dot = P(s, 6);
-		c_rect dotRc(foot.l + P(s, 13), foot.t + P(s, 15), dot, dot);
-		drawRoundRect(inflateRect(dotRc, P(s, 2)), (dot + P(s, 4)) / 2, fade(rgbaScaleAlpha(kGreen, 0.18f), ease));
-		drawRoundRect(dotRc, dot / 2, fade(kGreen, ease));
-		drawText(c_rect(dotRc.r + P(s, 8), foot.t + P(s, 7), foot.width() - P(s, 30), P(s, 18)),
-			"D3D11 · 硬件加速", fade(kSub, ease), ALIGN_LEFT | ALIGN_VCENTER,
-			std::max(6, P(s, 8.5f)), 500);
-		drawText(c_rect(foot.l + P(s, 13), foot.t + P(s, 27), foot.width() / 2, P(s, 18)),
-			"呼出面板", fade(kFaint, ease), ALIGN_LEFT | ALIGN_VCENTER,
+		strokeRoundRect(foot, R(s, 12), 1.0f,
+			fade(skinIsPixel() ? CG_ARGB(200, 8, 8, 10) : CG_ARGB(28, 255, 255, 255), ease));
+		drawText(c_rect(foot.l + P(s, 13), foot.t, foot.width() / 2, foot.height()),
+			"呼出面板", fade(uiSub(), ease), ALIGN_LEFT | ALIGN_VCENTER,
 			std::max(6, P(s, 8.5f)));
 		std::string hk = "Alt+C";
 		if (Setting* hs = GetGuiFeature().findSetting("ShortcutText")) hk = hs->asString();
 		std::string pretty = prettyShortcut(hk);
 		int kw = std::max(P(s, 46), (int)pretty.size() * P(s, 6) + P(s, 14));
 		kw = std::max(P(s, 36), std::min(kw, foot.width() - P(s, 80)));
-		c_rect key(foot.r - P(s, 12) - kw + 1, foot.t + P(s, 29), kw, P(s, 20));
+		c_rect key(foot.r - P(s, 12) - kw + 1, foot.t + (foot.height() - P(s, 20)) / 2, kw, P(s, 20));
 		drawKeycap(key, pretty, s, ease);
 	}
 
@@ -1529,12 +2238,12 @@ void renderClickGui() {
 			? "WORKSPACE  /  " + (c.selCat + 1 < 10 ? std::string("0") : std::string("")) + std::to_string(c.selCat + 1)
 			: "SEARCH  /  RESULTS";
 		drawText(c_rect(copyX, eyebrowY, copyW, P(s, 12)),
-			eyebrow, fade(rgbaLerp(accent, CG_RGB(255, 255, 255), 0.18f), ease),
+			eyebrow, fade(skinIsFrost() ? accentInk(accent) : rgbaLerp(accent, CG_RGB(255, 255, 255), 0.18f), ease),
 			ALIGN_LEFT | ALIGN_VCENTER, std::max(6, P(s, 8.5f)), 700);
 
 		std::string title = query.empty() ? catName : "搜索结果";
 		drawText(c_rect(copyX, panel.t + P(s, 44), copyW, P(s, 34)),
-			title, fade(kText, ease), ALIGN_LEFT | ALIGN_VCENTER, std::max(12, P(s, 27)), 700);
+			title, fade(uiText(), ease), ALIGN_LEFT | ALIGN_VCENTER, std::max(12, P(s, 27)), 700);
 
 		char subBuf[256];
 		if (query.empty())
@@ -1547,7 +2256,7 @@ void renderClickGui() {
 			tc.accent, ease, s);
 		drawText(c_rect(copyX + P(s, 22), panel.t + P(s, 80),
 			std::max(P(s, 40), copyW - P(s, 22)), P(s, 18)),
-			subBuf, fade(rgbaLerp(kSub, kText, 0.45f), ease),
+			subBuf, fade(rgbaLerp(uiSub(), uiText(), 0.45f), ease),
 			ALIGN_LEFT | ALIGN_VCENTER, std::max(7, P(s, 9.5f)));
 
 		// 搜索胶囊
@@ -1555,38 +2264,36 @@ void renderClickGui() {
 		c.searchBoxRect = sb;
 		bool focus = c.searchActive;
 		bool hover = sb.contains(c.mouseX, c.mouseY) || focus;
-		drawRoundRectGradient(sb, P(s, 11),
-			fade(hover ? CG_ARGB(236, 24, 27, 40) : CG_ARGB(222, 16, 18, 28), ease),
-			fade(CG_ARGB(226, 10, 11, 18), ease), true);
-		strokeRoundRect(sb, P(s, 11), 1.0f,
-			fade(focus ? rgbaScaleAlpha(tc.accent, 0.65f) : CG_ARGB(34, 255, 255, 255), ease));
-		if (focus) {
-			strokeRoundRect(inflateRect(sb, 2), P(s, 13), 1.0f, fade(rgbaScaleAlpha(tc.accent, 0.20f), ease));
-		}
-		drawSearchGlyph(sb.l + P(s, 15), sb.t + sb.height() / 2, P(s, 5), kSub, ease * 0.9f);
+		drawSearchBoxChrome(sb, focus, hover, ease, s, tc.accent, accent2);
+		drawSearchGlyph(sb.l + P(s, 15), sb.t + sb.height() / 2, P(s, 5), uiSub(), ease * 0.9f);
 		bool hasClear = !query.empty();
 		int clearW = hasClear ? P(s, 22) : 0;
 		c_rect textRect(sb.l + P(s, 26), sb.t, sb.width() - P(s, 26) - P(s, 10) - clearW, sb.height());
+		int searchFontPx = std::max(7, P(s, 10));
 		drawText(textRect, query.empty() ? "搜索模块..." : query,
-			fade(query.empty() ? kFaint : kText, ease),
-			ALIGN_LEFT | ALIGN_VCENTER, std::max(7, P(s, 10)));
+			fade(query.empty() ? uiFaint() : uiText(), ease),
+			ALIGN_LEFT | ALIGN_VCENTER, searchFontPx);
 		if (focus && c.cursorVisible) {
-			int tw = 0;
-			for (unsigned char ch : query) tw += (ch < 0x80) ? P(s, 5) : P(s, 10);
-			int caretX = sb.l + P(s, 27) + tw;
-			caretX = std::min(caretX, sb.r - P(s, 14) - clearW);
+			// 用 DWrite 实测文字宽度定位光标，保证与绘制出的字形完全对齐
+			int tw = measureTextWidth(query, searchFontPx, 400);
+			int caretX = textRect.l + tw;
+			caretX = std::min(caretX, textRect.r);
 			drawRect(c_rect(caretX, sb.t + P(s, 10), std::max(1, P(s, 1.5f)), sb.height() - P(s, 20)),
-				fade(kText, ease), 1);
+				fade(uiText(), ease), 1);
 		}
 		addHit(GuiContext::Hit::SearchBoxClick, sb);
 		if (hasClear) {
 			int cs = P(s, 16);
 			c_rect clear(sb.r - P(s, 10) - cs / 2 - cs / 2, sb.t + (sb.height() - cs) / 2, cs, cs);
-			drawRoundRect(clear, cs / 2, fade(CG_ARGB(20, 255, 255, 255), ease));
+			unsigned int clearBg = skinIsFrost() ? CG_ARGB(36, 30, 50, 80)
+				: (skinIsPixel() ? CG_ARGB(235, 28, 30, 38)
+					: (skinIsMinimal() ? CG_ARGB(22, 255, 255, 255) : CG_ARGB(20, 255, 255, 255)));
+			drawRoundRect(clear, skinIsPixel() ? 0 : cs / 2, fade(clearBg, ease));
+			if (skinIsPixel()) drawRect(clear, fade(CG_ARGB(240, 8, 8, 10), ease), 2);
 			drawLine((float)(clear.l + P(s, 5)), (float)(clear.t + P(s, 5)),
-				(float)(clear.r - P(s, 5)), (float)(clear.b - P(s, 5)), fade(kSub, ease), 1.2f);
+				(float)(clear.r - P(s, 5)), (float)(clear.b - P(s, 5)), fade(uiSub(), ease), 1.2f);
 			drawLine((float)(clear.r - P(s, 5)), (float)(clear.t + P(s, 5)),
-				(float)(clear.l + P(s, 5)), (float)(clear.b - P(s, 5)), fade(kSub, ease), 1.2f);
+				(float)(clear.l + P(s, 5)), (float)(clear.b - P(s, 5)), fade(uiSub(), ease), 1.2f);
 			addHit(GuiContext::Hit::ClearSearch, clear);
 		}
 
@@ -1594,30 +2301,38 @@ void renderClickGui() {
 		{
 			c_rect mb = L.modeBtn;
 			bool mHover = mb.contains(c.mouseX, c.mouseY);
-			drawRoundRectGradient(mb, P(s, 11),
-				fade(mHover ? CG_ARGB(36, 255, 255, 255) : CG_ARGB(20, 255, 255, 255), ease),
-				fade(CG_ARGB(10, 255, 255, 255), ease), true);
-			strokeRoundRect(mb, P(s, 11), 1.0f,
+			bool px = skinIsPixel();
+			int mrad = R(s, 11);
+			unsigned int mbg = px ? CG_ARGB(245, 44, 46, 56)
+				: (skinIsFrost() ? (mHover ? CG_ARGB(52, 30, 50, 80) : CG_ARGB(28, 255, 255, 255))
+					: (mHover ? CG_ARGB(36, 255, 255, 255) : CG_ARGB(20, 255, 255, 255)));
+			drawRoundRect(mb, mrad, fade(mbg, ease));
+			if (px) drawRect(mb, fade(CG_ARGB(242, 8, 8, 10), ease), std::max(2, P(s, 2)));
+			else strokeRoundRect(mb, mrad, 1.0f,
 				fade(mHover ? rgbaScaleAlpha(tc.accent, 0.55f) : CG_ARGB(30, 255, 255, 255), ease));
-			unsigned int ic = fade(mHover ? CG_RGB(255, 255, 255) : kSub, ease);
+			unsigned int ic = fade(mHover ? uiText() : uiSub(), ease);
 			int bw = P(s, 5), bh = P(s, 14);
 			int gap = P(s, 3);
 			int icx = mb.l + (mb.width() - bw * 2 - gap) / 2;
 			int icy = mb.t + (mb.height() - bh) / 2;
-			drawRoundRect(c_rect(icx, icy, bw, bh), P(s, 2), ic);
-			drawRoundRect(c_rect(icx + bw + gap, icy, bw, bh), P(s, 2), ic);
+			drawRoundRect(c_rect(icx, icy, bw, bh), R(s, 2), ic);
+			drawRoundRect(c_rect(icx + bw + gap, icy, bw, bh), R(s, 2), ic);
 			addHit(GuiContext::Hit::ToggleGuiMode, mb);
 		}
 
 		// 关闭按钮
 		c_rect close = L.closeBtn;
 		bool closeHover = close.contains(c.mouseX, c.mouseY);
-		drawRoundRectGradient(close, P(s, 11),
-			fade(closeHover ? CG_ARGB(230, 235, 80, 105) : CG_ARGB(30, 255, 255, 255), ease),
-			fade(closeHover ? CG_ARGB(222, 170, 40, 66) : CG_ARGB(16, 255, 255, 255), ease), true);
-		strokeRoundRect(close, P(s, 11), 1.0f,
-			fade(closeHover ? CG_ARGB(70, 255, 255, 255) : CG_ARGB(38, 255, 255, 255), ease));
-		unsigned int xCol = fade(closeHover ? CG_RGB(255, 255, 255) : kSub, ease);
+		{
+			bool px = skinIsPixel();
+			int crad = R(s, 11);
+			drawRoundRect(close, crad, fade(closeHover ? CG_ARGB(230, 235, 80, 105)
+				: (skinIsFrost() ? CG_ARGB(28, 255, 255, 255) : CG_ARGB(30, 255, 255, 255)), ease));
+			if (px) drawRect(close, fade(CG_ARGB(242, 8, 8, 10), ease), std::max(2, P(s, 2)));
+			else strokeRoundRect(close, crad, 1.0f,
+				fade(closeHover ? CG_ARGB(70, 255, 255, 255) : CG_ARGB(38, 255, 255, 255), ease));
+		}
+		unsigned int xCol = fade(closeHover ? CG_RGB(255, 255, 255) : uiSub(), ease);
 		drawLine((float)(close.l + P(s, 12)), (float)(close.t + P(s, 12)),
 			(float)(close.r - P(s, 12)), (float)(close.b - P(s, 12)), xCol, 1.5f);
 		drawLine((float)(close.r - P(s, 12)), (float)(close.t + P(s, 12)),
@@ -1629,7 +2344,7 @@ void renderClickGui() {
 			c_rect(L.main.l, panel.t, std::max(P(s, 40), sb.l - L.main.l - P(s, 12)), P(s, 108)));
 
 		fillRect(c_rect(L.main.l + P(s, 2), panel.t + P(s, 108), L.main.width() - P(s, 4), 1),
-			fade(CG_ARGB(28, 255, 255, 255), ease));
+			fade(skinIsFrost() ? CG_ARGB(70, 50, 70, 100) : CG_ARGB(28, 255, 255, 255), ease));
 
 		// 列表标题行 + 全部 / 已启用筛选
 		int headY = panel.t + P(s, 112);
@@ -1637,32 +2352,41 @@ void renderClickGui() {
 		c_rect dotRc(L.main.l + P(s, 26), headY + P(s, 9), dot, dot);
 		drawRoundRect(dotRc, dot / 2, fade(tc.accent, ease));
 		drawText(c_rect(dotRc.r + P(s, 7), headY + P(s, 4), P(s, 120), P(s, 14)), "MODULES",
-			fade(rgbaScaleAlpha(kText, 0.72f), ease), ALIGN_LEFT | ALIGN_VCENTER,
+			fade(rgbaScaleAlpha(uiText(), 0.72f), ease), ALIGN_LEFT | ALIGN_VCENTER,
 			std::max(6, P(s, 7.5f)), 700);
 
 		int chipW = P(s, 62), chipGap = P(s, 3), chipPad = P(s, 3);
 		int chipsX = L.main.l + P(s, 98);
 		c_rect chipsBar(chipsX, headY, chipW * 2 + chipGap + chipPad * 2, P(s, 23));
-		drawRoundRect(chipsBar, P(s, 9), CG_ARGB(54, 0, 0, 0));
-		strokeRoundRect(chipsBar, P(s, 9), 1.0f, CG_ARGB(16, 255, 255, 255));
+		GuiStyleMode pm = curSkinMode();
+		int chipsRad = R(s, 9);
+		unsigned int chipsBg = pm == GuiStyleMode::Frost ? CG_ARGB(36, 40, 60, 95)
+			: (pm == GuiStyleMode::Neon ? CG_ARGB(190, 4, 5, 12)
+				: (pm == GuiStyleMode::Minimal ? CG_ARGB(44, 255, 255, 255) : CG_ARGB(54, 0, 0, 0)));
+		drawRoundRect(chipsBar, chipsRad, chipsBg);
+		strokeRoundRect(chipsBar, chipsRad, pm == GuiStyleMode::Pixel ? 2.0f : 1.0f,
+			pm == GuiStyleMode::Pixel ? CG_ARGB(242, 8, 8, 10) : CG_ARGB(16, 255, 255, 255));
 		float ft = easeInOutCubic(c.filterAnim);
 		float fpos = (float)c.prevFilter + (float)(c.moduleFilter - c.prevFilter) * ft;
 		int glideX = chipsBar.l + chipPad + (int)(fpos * (float)(chipW + chipGap) + 0.5f);
 		c_rect glide(glideX, chipsBar.t + chipPad, chipW, chipsBar.height() - chipPad * 2);
-		drawRoundRectGradient(glide, P(s, 7),
+		int glideRad = pm == GuiStyleMode::Pixel ? 0 : R(s, 7);
+		drawRoundRectGradient(glide, glideRad,
 			fade(rgbaScaleAlpha(tc.accent, 0.32f), ease),
 			fade(rgbaScaleAlpha(accent2, 0.26f), ease), true);
-		strokeRoundRect(glide, P(s, 7), 1.0f, fade(rgbaScaleAlpha(tc.accent, 0.28f), ease));
+		strokeRoundRect(glide, glideRad, pm == GuiStyleMode::Pixel ? std::max(2.0f, s + 1.0f) : 1.0f,
+			pm == GuiStyleMode::Pixel ? fade(CG_ARGB(242, 8, 8, 10), ease) : fade(rgbaScaleAlpha(tc.accent, 0.28f), ease));
+		unsigned int selChipTxt = pm == GuiStyleMode::Frost ? CG_RGB(20, 30, 46) : CG_RGB(255, 255, 255);
 		for (int i = 0; i < 2; ++i) {
 			c_rect chipRc(chipsBar.l + chipPad + i * (chipW + chipGap),
 				chipsBar.t + chipPad, chipW, chipsBar.height() - chipPad * 2);
 			bool selected = (i == c.moduleFilter);
 			bool chipHover = chipRc.contains(c.mouseX, c.mouseY);
 			if (!selected && chipHover)
-				drawRoundRect(chipRc, P(s, 7), CG_ARGB(14, 255, 255, 255));
+				drawRoundRect(chipRc, R(s, 7), CG_ARGB(14, 255, 255, 255));
 			std::string label = (i == 0 ? "全部 " : "已启用 ") +
 				std::to_string(i == 0 ? baseCount : baseActive);
-			drawText(chipRc, label, fade(selected ? CG_RGB(255, 255, 255) : kSub, ease),
+			drawText(chipRc, label, fade(selected ? selChipTxt : uiSub(), ease),
 				ALIGN_HCENTER | ALIGN_VCENTER, std::max(7, P(s, 8.5f)), selected ? 600 : 500);
 			addHit(GuiContext::Hit::FilterModules, chipRc, nullptr, nullptr, i);
 		}
@@ -1670,7 +2394,7 @@ void renderClickGui() {
 		char metaBuf[64];
 		std::snprintf(metaBuf, sizeof(metaBuf), "%d MODULES · %d ACTIVE", listCount, activeCount);
 		drawText(c_rect(L.main.l + P(s, 26), headY + P(s, 4), L.main.width() - P(s, 52), P(s, 14)), metaBuf,
-			fade(rgbaScaleAlpha(kText, 0.62f), ease), ALIGN_RIGHT | ALIGN_VCENTER,
+			fade(rgbaScaleAlpha(uiText(), 0.62f), ease), ALIGN_RIGHT | ALIGN_VCENTER,
 			std::max(6, P(s, 7.5f)), 600);
 
 		// ======================= 功能列表 =======================
@@ -1721,17 +2445,18 @@ void renderClickGui() {
 			}
 		}
 
-		// 列表上下滚动渐隐（现代滚动边缘）
+		// 列表上下滚动渐隐（底色跟随当前显示模式）
 		if (totalH > 0) {
 			int fadeH = P(s, 14);
+			unsigned int fadeBase = rgbaScaleRgb(pt, skinIsFrost() ? 1.02f : 1.08f);
 			if (c.scrollY > 0) {
 				drawRoundRectGradient(c_rect(L.listClip.l, L.listClip.t, L.listClip.width(), fadeH), 0,
-					fade(CG_ARGB(115, 5, 6, 10), ease), CG_ARGB(0, 5, 6, 10), true);
+					fade(withAlpha(fadeBase, 125), ease), withAlpha(fadeBase, 0), true);
 			}
 			if (c.scrollY + clipH < totalH) {
 				drawRoundRectGradient(c_rect(L.listClip.l, L.listClip.b - fadeH + 1,
 					L.listClip.width(), fadeH), 0,
-					CG_ARGB(0, 5, 6, 10), fade(CG_ARGB(115, 5, 6, 10), ease), true);
+					withAlpha(fadeBase, 0), fade(withAlpha(fadeBase, 125), ease), true);
 			}
 		}
 
@@ -1741,7 +2466,7 @@ void renderClickGui() {
 			int barH = std::max(P(s, 26), clipH * clipH / totalH);
 			int barPos = (clipH - barH) * c.scrollY / (totalH - clipH);
 			c_rect bar(L.listX + L.listW + P(s, 4), L.listClip.t + barPos, barW, barH);
-			drawRoundRectGradient(bar, barW / 2,
+			drawRoundRectGradient(bar, skinIsPixel() ? 0 : barW / 2,
 				fade(tc.accent, ease * 0.9f), fade(accent2, ease * 0.9f), true);
 			addHit(GuiContext::Hit::ScrollBar, bar);
 		}
@@ -1749,7 +2474,7 @@ void renderClickGui() {
 		// ======================= 底部状态栏 =======================
 		c.clipRect = L.main;
 		fillRect(c_rect(L.main.l + P(s, 2), L.footerY, L.main.width() - P(s, 4), 1),
-			fade(CG_ARGB(24, 255, 255, 255), ease));
+			fade(skinIsFrost() ? CG_ARGB(70, 50, 70, 100) : CG_ARGB(24, 255, 255, 255), ease));
 		int engineW = P(s, 118);
 		std::string hint = c.hoveredDesc;
 		if (hint.empty()) {
@@ -1758,11 +2483,11 @@ void renderClickGui() {
 		}
 		drawText(c_rect(L.main.l + P(s, 26), L.footerY + 1,
 			std::max(P(s, 80), L.main.width() - P(s, 52) - engineW), L.panel.b - L.footerY - 1),
-			hint, fade(rgbaScaleAlpha(kText, 0.52f), ease), ALIGN_LEFT | ALIGN_VCENTER,
+			hint, fade(rgbaScaleAlpha(uiText(), 0.52f), ease), ALIGN_LEFT | ALIGN_VCENTER,
 			std::max(6, P(s, 8.5f)));
 		drawText(c_rect(L.main.r - P(s, 26) - engineW, L.footerY + 1, engineW,
 			L.panel.b - L.footerY - 1), std::string("NOVA ENGINE · v") + CGUI_VERSION_STRING,
-			fade(CG_ARGB(64, 255, 255, 255), ease), ALIGN_RIGHT | ALIGN_VCENTER,
+			fade(skinIsFrost() ? CG_ARGB(130, 40, 60, 90) : CG_ARGB(64, 255, 255, 255), ease), ALIGN_RIGHT | ALIGN_VCENTER,
 			std::max(5, P(s, 6.5f)), 700);
 	}
 
@@ -1786,8 +2511,41 @@ void renderSelectDropdownOverlay() {
 	float s = std::max(0.6f, c.style.guiScale * c.systemScale);
 	int optH = std::max(20, P(s, 28));
 	int pad = P(s, 4);
-	int panelW = trigger.width() + P(s, 8);
-	int panelH = (int)st->options.size() * optH + pad * 2;
+	int fontPx = std::max(7, P(s, 9.5f));
+	const int n = (int)st->options.size();
+	const bool grid = n > 10;
+	int gridRows = grid ? std::min(10, n) : n;
+	int gridCols = grid ? (n + 9) / 10 : 1;
+
+	// 粗略估算 UTF-8 文本像素宽度（CJK 全宽 / 拉丁窄宽），用于多列网格列宽
+	auto estimateWidth = [&](const std::string& text) {
+		int w = 0;
+		for (size_t i = 0; i < text.size();) {
+			unsigned char ch = (unsigned char)text[i];
+			int cpLen = ch < 0x80 ? 1 : (ch < 0xE0 ? 2 : (ch < 0xF0 ? 3 : 4));
+			if (cpLen == 1) w += (int)((float)fontPx * 0.58f + 0.5f);
+			else if (cpLen == 2) w += (int)((float)fontPx * 0.62f + 0.5f);
+			else w += fontPx;
+			i += (size_t)cpLen;
+			if (i > text.size()) break;
+		}
+		return w;
+	};
+
+	int cellW = 0;
+	int panelW = 0;
+	if (grid) {
+		int maxTextW = 0;
+		for (const auto& o : st->options) maxTextW = std::max(maxTextW, estimateWidth(o));
+		cellW = std::clamp(maxTextW + P(s, 22), P(s, 104), P(s, 168));
+		int maxPanelW = std::max(P(s, 100), c.w - P(s, 20));
+		if (gridCols * cellW + pad * 2 > maxPanelW)
+			cellW = std::max(P(s, 56), (maxPanelW - pad * 2) / gridCols);
+		panelW = gridCols * cellW + pad * 2;
+	} else {
+		panelW = trigger.width() + P(s, 8);
+	}
+	int panelH = gridRows * optH + pad * 2;
 	int px = trigger.l - P(s, 4);
 	int py = trigger.b + P(s, 3);
 	if (py + panelH > c.h - P(s, 10)) py = trigger.t - panelH - P(s, 3);
@@ -1798,28 +2556,67 @@ void renderSelectDropdownOverlay() {
 	c.clipRect.set(0, 0, c.w - 1, c.h - 1);
 
 	ThemeColor tc = getTheme(Theme::Purple, c.style.guiAlpha);
+	GuiStyleMode dm = curSkinMode();
+	unsigned int dSurf = skinSurfaceTint(c.style);
+	unsigned int dPt = skinPanelTint(c.style);
 	c_rect panelRect(px, py, panelW, panelH);
-	drawSoftShadow(panelRect, P(s, 10), P(s, 12), CG_ARGB(110, 0, 0, 0));
-	drawRoundRectGradient(panelRect, P(s, 11),
-		CG_ARGB(250, 30, 32, 45), CG_ARGB(248, 17, 18, 26), true);
-	strokeRoundRect(panelRect, P(s, 11), 1.0f, rgbaScaleAlpha(tc.accent, 0.35f));
+	int dRad = R(s, 11);
+	skinShadow(panelRect, dRad, P(s, 12), CG_ARGB(110, 0, 0, 0), 1.0f, tc.accent);
+	if (dm == GuiStyleMode::Pixel) {
+		drawPixelFrame(panelRect, 1.0f, s, withAlpha(rgbaScaleRgb(dSurf, 1.05f), 250),
+			withAlpha(rgbaScaleRgb(dPt, 0.9f), 248), tc.accent, false);
+		drawPixelTexture(panelRect, 1.0f, s, CG_RGB(255, 255, 255), 8);
+	} else if (dm == GuiStyleMode::Minimal) {
+		drawRoundRect(panelRect, dRad, withAlpha(rgbaScaleRgb(dPt, 1.06f), 246));
+		strokeRoundRect(panelRect, dRad, 1.0f, CG_ARGB(80, 255, 255, 255));
+	} else if (dm == GuiStyleMode::Neon) {
+		drawRoundRectGradient(panelRect, dRad, withAlpha(rgbaScaleRgb(dPt, 0.9f), 244),
+			withAlpha(rgbaScaleRgb(dPt, 0.56f), 242), true);
+		drawScanlines(panelRect, 1.0f, s, tc.accent, 22);
+		strokeRoundRect(panelRect, dRad, 2.0f, tc.accent);
+	} else if (dm == GuiStyleMode::Frost) {
+		drawRoundRectGradient(panelRect, dRad, withAlpha(rgbaScaleRgb(dSurf, 1.02f), 252),
+			withAlpha(rgbaScaleRgb(dSurf, 0.9f), 248), true);
+		strokeRoundRect(panelRect, dRad, 1.5f, CG_ARGB(96, 50, 70, 100));
+	} else {
+		drawRoundRectGradient(panelRect, dRad, withAlpha(dSurf, 250),
+			withAlpha(rgbaScaleRgb(dPt, 1.2f), 248), true);
+		strokeRoundRect(panelRect, dRad, dm == GuiStyleMode::Velvet ? 1.8f : 1.0f,
+			rgbaScaleAlpha(tc.accent, dm == GuiStyleMode::Velvet ? 0.5f : 0.35f));
+	}
 	unionRect(c.contentRect, inflateRect(panelRect, 10));
 
 	int selIdx = st->selectIndex();
-	for (int i = 0; i < (int)st->options.size(); ++i) {
-		int oy = py + pad + i * optH;
-		c_rect optRect(px + pad, oy, panelW - pad * 2, optH - P(s, 2));
+	for (int i = 0; i < n; ++i) {
+		int gcol = grid ? (i / 10) : 0;
+		int grow = grid ? (i % 10) : i;
+		int ox = px + pad + gcol * cellW;
+		int oy = py + pad + grow * optH;
+		int ow = grid ? cellW : (panelW - pad * 2);
+		c_rect optRect(ox, oy, ow, optH - P(s, 2));
 		bool hovered = optRect.contains(c.mouseX, c.mouseY);
 		bool selected = (i == selIdx);
+		int optRad = R(s, 7);
+		unsigned int hoverBg = dm == GuiStyleMode::Frost ? CG_ARGB(24, 30, 50, 85)
+			: (dm == GuiStyleMode::Pixel ? CG_ARGB(235, 42, 44, 54) : CG_ARGB(18, 255, 255, 255));
 		if (selected) {
-			drawRoundRectGradient(optRect, P(s, 7),
-				rgbaLerp(tc.accent, CG_RGB(255, 255, 255), 0.16f), tc.accent, true);
+			if (dm == GuiStyleMode::Pixel) {
+				drawPixelFrame(optRect, 1.0f, s, rgbaLerp(tc.accent, CG_RGB(255, 255, 255), 0.16f),
+					rgbaScaleRgb(tc.accent, 0.62f), tc.accent, false);
+			} else if (dm == GuiStyleMode::Minimal) {
+				drawRoundRect(optRect, optRad, rgbaScaleAlpha(tc.accent, 0.28f));
+				strokeRoundRect(optRect, optRad, 1.0f, tc.accent);
+			} else {
+				drawRoundRectGradient(optRect, optRad,
+					rgbaLerp(tc.accent, CG_RGB(255, 255, 255), 0.16f), tc.accent, true);
+			}
 		} else if (hovered) {
-			drawRoundRect(optRect, P(s, 7), CG_ARGB(18, 255, 255, 255));
+			drawRoundRect(optRect, optRad, hoverBg);
 		}
+		unsigned int optTextCol = selected ? (dm == GuiStyleMode::Minimal ? accentInk(tc.accent) : onAccentText(tc.accent)) : uiText();
 		drawText(c_rect(optRect.l + P(s, 9), optRect.t, optRect.width() - P(s, 14), optRect.height()),
-			st->options[i], selected ? CG_RGB(255, 255, 255) : kText,
-			ALIGN_LEFT | ALIGN_VCENTER, std::max(7, P(s, 9.5f)), selected ? 600 : 400);
+			st->options[i], optTextCol,
+			ALIGN_LEFT | ALIGN_VCENTER, fontPx, selected ? 600 : 400);
 		GuiContext::Hit h;
 		h.type = GuiContext::Hit::SelectOption;
 		h.rect = optRect;
@@ -1853,47 +2650,94 @@ void renderHotkeyCaptureOverlay() {
 	int ph = P(s, 208);
 	int px = (c.w - pw) / 2, py = (c.h - ph) / 2;
 	c_rect panel(px, py, pw, ph);
-	drawSoftShadow(panel, P(s, 18), P(s, 24), CG_ARGB(130, 0, 0, 0));
-	drawRoundRectGradient(panel, P(s, 18),
-		CG_ARGB(250, 32, 33, 47), CG_ARGB(248, 15, 16, 23), true);
-	strokeRoundRect(panel, P(s, 18), 1.0f, rgbaScaleAlpha(tc.accent, 0.34f));
+	GuiStyleMode hm = curSkinMode();
+	unsigned int hSurf = skinSurfaceTint(c.style);
+	unsigned int hPt = skinPanelTint(c.style);
+	int hRad = R(s, 18);
+	skinShadow(panel, hRad, P(s, 24), CG_ARGB(130, 0, 0, 0), 1.0f, tc.accent);
+	if (hm == GuiStyleMode::Pixel) {
+		drawPixelFrame(panel, 1.0f, s, withAlpha(rgbaScaleRgb(hSurf, 1.05f), 250),
+			withAlpha(rgbaScaleRgb(hPt, 0.9f), 248), tc.accent, false);
+		drawPixelTexture(panel, 1.0f, s, CG_RGB(255, 255, 255), 8);
+	} else if (hm == GuiStyleMode::Minimal) {
+		drawRoundRect(panel, hRad, withAlpha(rgbaScaleRgb(hPt, 1.06f), 246));
+		strokeRoundRect(panel, hRad, 1.0f, CG_ARGB(80, 255, 255, 255));
+	} else if (hm == GuiStyleMode::Neon) {
+		drawRoundRectGradient(panel, hRad, withAlpha(rgbaScaleRgb(hPt, 0.9f), 244),
+			withAlpha(rgbaScaleRgb(hPt, 0.56f), 242), true);
+		drawScanlines(panel, 1.0f, s, tc.accent, 22);
+		strokeRoundRect(panel, hRad, 2.0f, tc.accent);
+	} else if (hm == GuiStyleMode::Frost) {
+		drawRoundRectGradient(panel, hRad, withAlpha(rgbaScaleRgb(hSurf, 1.02f), 252),
+			withAlpha(rgbaScaleRgb(hSurf, 0.9f), 248), true);
+		strokeRoundRect(panel, hRad, 1.5f, CG_ARGB(96, 50, 70, 100));
+	} else {
+		drawRoundRectGradient(panel, hRad, withAlpha(rgbaScaleRgb(hSurf, 1.05f), 250),
+			withAlpha(rgbaScaleRgb(hPt, 1.2f), 248), true);
+		strokeRoundRect(panel, hRad, hm == GuiStyleMode::Velvet ? 1.8f : 1.0f,
+			rgbaScaleAlpha(tc.accent, hm == GuiStyleMode::Velvet ? 0.5f : 0.34f));
+	}
 	addHit(GuiContext::Hit::NoopHit, panel);
 
 	// 键帽图标
 	int icon = P(s, 42);
 	c_rect iconRc(px + P(s, 24), py + P(s, 24), icon, icon);
-	drawRoundRectGradient(iconRc, P(s, 12),
-		rgbaScaleAlpha(tc.accent, 0.26f), rgbaScaleAlpha(tc.accent, 0.10f), true);
-	strokeRoundRect(iconRc, P(s, 12), 1.0f, rgbaScaleAlpha(tc.accent, 0.35f));
-	drawText(iconRc, "KEY", tc.accent, ALIGN_HCENTER | ALIGN_VCENTER, std::max(6, P(s, 7.5f)), 700);
+	if (hm == GuiStyleMode::Pixel) {
+		drawPixelFrame(iconRc, 1.0f, s, rgbaLerp(tc.accent, CG_RGB(255, 255, 255), 0.18f),
+			rgbaScaleRgb(tc.accent, 0.60f), tc.accent, false);
+	} else {
+		drawRoundRectGradient(iconRc, R(s, 12),
+			rgbaScaleAlpha(tc.accent, 0.26f), rgbaScaleAlpha(tc.accent, 0.10f), true);
+		strokeRoundRect(iconRc, R(s, 12), hm == GuiStyleMode::Neon ? 1.6f : 1.0f,
+			rgbaScaleAlpha(tc.accent, hm == GuiStyleMode::Neon ? 0.85f : 0.35f));
+	}
+	unsigned int keyAccent = hm == GuiStyleMode::Frost ? accentInk(tc.accent) : tc.accent;
+	drawText(iconRc, "KEY", keyAccent, ALIGN_HCENTER | ALIGN_VCENTER, std::max(6, P(s, 7.5f)), 700);
 
 	drawText(c_rect(iconRc.r + P(s, 14), py + P(s, 22), pw - (iconRc.r - px) - P(s, 38), P(s, 26)),
-		"绑定快捷键", kText, ALIGN_LEFT | ALIGN_VCENTER, std::max(10, P(s, 17)), 700);
+		"绑定快捷键", uiText(), ALIGN_LEFT | ALIGN_VCENTER, std::max(10, P(s, 17)), 700);
 	drawText(c_rect(iconRc.r + P(s, 14), py + P(s, 49), pw - (iconRc.r - px) - P(s, 38), P(s, 16)),
-		c.hotkeyCapture.target->name, rgbaScaleAlpha(tc.accent, 0.92f),
+		c.hotkeyCapture.target->name, rgbaScaleAlpha(binaryAccent(keyAccent), 0.92f),
 		ALIGN_LEFT | ALIGN_VCENTER, std::max(7, P(s, 9.5f)), 600);
 
 	drawText(c_rect(px + P(s, 24), py + P(s, 84), pw - P(s, 48), P(s, 18)),
-		"按下组合键开始捕获 · ESC 取消", kSub, ALIGN_LEFT | ALIGN_VCENTER,
+		"按下组合键开始捕获 · ESC 取消", uiSub(), ALIGN_LEFT | ALIGN_VCENTER,
 		std::max(7, P(s, 8.8f)));
 
 	std::string cur = "无";
 	if (Setting* st = c.hotkeyCapture.target->findSetting("ShortcutText")) cur = st->asString();
 	int keyW = std::min(pw - P(s, 48), std::max(P(s, 150), (int)cur.size() * P(s, 10) + P(s, 60)));
 	c_rect keyBox(px + (pw - keyW) / 2, py + P(s, 110), keyW, P(s, 48));
-	drawRoundRectGradient(keyBox, P(s, 11),
-		CG_ARGB(13, 255, 255, 255), CG_ARGB(5, 255, 255, 255), true);
-	strokeRoundRect(keyBox, P(s, 11), 1.0f, rgbaScaleAlpha(tc.accent, 0.28f));
-	drawText(keyBox, cur.empty() ? "无" : cur, kText,
+	int kRad = R(s, 11);
+	if (hm == GuiStyleMode::Pixel) {
+		drawPixelFrame(keyBox, 1.0f, s, withAlpha(rgbaScaleRgb(hSurf, 0.86f), 248),
+			withAlpha(rgbaScaleRgb(hSurf, 0.62f), 248), tc.accent, false);
+	} else if (hm == GuiStyleMode::Minimal) {
+		drawRoundRect(keyBox, kRad, CG_ARGB(22, 255, 255, 255));
+		strokeRoundRect(keyBox, kRad, 1.0f, CG_ARGB(70, 255, 255, 255));
+	} else if (hm == GuiStyleMode::Neon) {
+		drawRoundRect(keyBox, kRad, CG_ARGB(240, 4, 5, 12));
+		strokeRoundRect(keyBox, kRad, 1.5f, rgbaScaleAlpha(tc.accent, 0.75f));
+		drawSoftShadow(keyBox, kRad, P(s, 10), rgbaScaleAlpha(tc.accent, 0.25f));
+	} else if (hm == GuiStyleMode::Frost) {
+		drawRoundRect(keyBox, kRad, withAlpha(rgbaScaleRgb(hSurf, 1.0f), 250));
+		strokeRoundRect(keyBox, kRad, 1.2f, rgbaScaleAlpha(tc.accent, 0.55f));
+	} else {
+		drawRoundRectGradient(keyBox, kRad,
+			CG_ARGB(13, 255, 255, 255), CG_ARGB(5, 255, 255, 255), true);
+		strokeRoundRect(keyBox, kRad, 1.0f, rgbaScaleAlpha(tc.accent, 0.28f));
+	}
+	drawText(keyBox, cur.empty() ? "无" : cur, uiText(),
 		ALIGN_HCENTER | ALIGN_VCENTER, std::max(10, P(s, 16)), 700);
 
 	int bw = P(s, 92), bh = P(s, 32);
 	c_rect cancelBtn(px + pw - bw - P(s, 24), py + ph - bh - P(s, 20), bw, bh);
 	bool hover = cancelBtn.contains(c.mouseX, c.mouseY);
-	drawRoundRectGradient(cancelBtn, P(s, 9),
-		hover ? CG_ARGB(235, 220, 70, 100) : CG_ARGB(235, 82, 48, 64),
-		hover ? CG_ARGB(235, 180, 45, 78) : CG_ARGB(235, 58, 32, 46), true);
-	strokeRoundRect(cancelBtn, P(s, 9), 1.0f, CG_ARGB(70, 255, 255, 255));
+	int cancelRad = R(s, 9);
+	drawRoundRect(cancelBtn, cancelRad,
+		hover ? CG_ARGB(235, 220, 70, 100) : CG_ARGB(235, 82, 48, 64));
+	if (hm == GuiStyleMode::Pixel) drawRect(cancelBtn, CG_ARGB(242, 8, 8, 10), std::max(2, P(s, 2)));
+	else strokeRoundRect(cancelBtn, cancelRad, 1.0f, CG_ARGB(70, 255, 255, 255));
 	drawText(cancelBtn, "取消", CG_RGB(255, 255, 255), ALIGN_HCENTER | ALIGN_VCENTER,
 		std::max(8, P(s, 10.5f)), 600);
 	addHit(GuiContext::Hit::CancelHotkeyCapture, cancelBtn);

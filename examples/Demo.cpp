@@ -3,8 +3,8 @@
 //   • Alt+C 呼出 / 关闭面板
 //   • 左键「Hello World」行 → 弹出问候 Toast，内容可在设置里改
 //   • 左键「退出程序」行 → 结束演示
-//   • 「外观」分类：实时切换背景预设 / 强调色 / 缩放 / 玻璃浓度 /
-//     背景速度 / 背景亮度 / 鼠标聚光
+//   • 「外观」分类：实时切换 6 种显示模式（含 MC像素风）/ 60 套主题配色 /
+//     背景预设 / 缩放 / 玻璃浓度 / 背景速度 / 背景亮度 / 鼠标聚光
 //   • 演示现代 HLSL 后处理着色器：边缘柔光（可注释掉 AddShaderPass 关闭）
 // ============================================================================
 
@@ -19,7 +19,7 @@ static bool g_running = true;
 
 static Feature s_hello("Hello World", "示例", "启用后弹出问候 Toast");
 static Feature s_exit("退出程序", "示例", "结束演示");
-static Feature s_appearance("NOVA 外观", "外观", "背景预设 / 强调色 / 玻璃 / 缩放");
+static Feature s_appearance("NOVA 外观", "外观", "6 种显示模式 × 10 套配色 / 背景预设 / 玻璃 / 缩放");
 
 // ----------------------------------------------------------------------------
 // HLSL 后处理示例：优先从 shaders/sweep.hlsl 文件加载（便于直接编辑调参），
@@ -52,22 +52,6 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target {
 // ----------------------------------------------------------------------------
 // 外观 / 个性化：读取「NOVA 外观」设置并实时应用到框架
 // ----------------------------------------------------------------------------
-static const char* kAccentNames[] = { "紫罗兰", "青蓝", "翠绿", "琥珀", "粉色" };
-struct AccentColor { unsigned int accent, border; };
-static const AccentColor kAccents[] = {
-	{ CG_RGB(139, 123, 255), CG_RGB(74, 67, 110) },
-	{ CG_RGB(85, 217, 255), CG_RGB(48, 91, 110) },
-	{ CG_RGB(74, 222, 128), CG_RGB(45, 92, 67) },
-	{ CG_RGB(255, 196, 107), CG_RGB(105, 84, 52) },
-	{ CG_RGB(255, 122, 184), CG_RGB(108, 62, 83) },
-};
-
-static int accentIndex(const std::string& name) {
-	for (int i = 0; i < (int)(sizeof(kAccentNames) / sizeof(kAccentNames[0])); ++i)
-		if (name == kAccentNames[i]) return i;
-	return 0;
-}
-
 static void applyAppearance(bool force = false) {
 	Setting* presetS = s_appearance.findSetting("背景预设");
 	Setting* bgS = s_appearance.findSetting("背景启用");
@@ -75,23 +59,25 @@ static void applyAppearance(bool force = false) {
 	Setting* brightS = s_appearance.findSetting("背景亮度");
 	Setting* glowS = s_appearance.findSetting("鼠标聚光");
 	Setting* glassS = s_appearance.findSetting("玻璃浓度");
-	Setting* accentS = s_appearance.findSetting("强调色");
+	Setting* skinS = s_appearance.findSetting("主题风格");
+	Setting* modeS = s_appearance.findSetting("显示模式");
 	Setting* scaleS = s_appearance.findSetting("界面缩放");
 	Setting* layoutS = s_appearance.findSetting("界面布局");
-	if (!presetS || !bgS || !speedS || !brightS || !glowS || !glassS || !accentS || !scaleS || !layoutS) return;
+	if (!presetS || !bgS || !speedS || !brightS || !glowS || !glassS || !skinS || !modeS || !scaleS || !layoutS) return;
 
 	std::string layout = layoutS->asString();
 	std::string preset = presetS->asString();
+	std::string skin = skinS->asString();
+	std::string mode = modeS->asString();
 	bool bg = bgS->asBool();
 	float speed = speedS->asFloat();
 	float bright = brightS->asFloat();
 	float glow = glowS->asFloat();
 	float glass = glassS->asFloat();
-	std::string accent = accentS->asString();
 	float scale = scaleS->asFloat();
 
 	struct Cache {
-		std::string preset, accent, layout;
+		std::string preset, skin, mode, layout;
 		bool bg = true, valid = false;
 		float speed = 1.0f, bright = 1.0f, glow = 1.0f, glass = 0.5f, scale = 1.0f;
 	};
@@ -120,21 +106,40 @@ static void applyAppearance(bool force = false) {
 		SetAppearanceOptions(o);
 	}
 
-	if (!last.valid || force || accent != last.accent ||
-		std::fabs(scale - last.scale) > 0.001f) {
+	// 换肤 / 切换显示模式实时生效：下一帧轮询到选择变化即应用
+	bool skinChanged = !last.valid || force || skin != last.skin;
+	bool modeChanged = !last.valid || force || mode != last.mode;
+	float scaleChanged = !last.valid || force || std::fabs(scale - last.scale) > 0.001f;
+	if (skinChanged) {
+		SetGuiSkinPreset(skin.c_str());
+		size_t dot = skin.find('·');
+		std::string fam = (dot == std::string::npos) ? skin : skin.substr(0, dot);
+		if (modeS->asString() != fam) modeS->setString(fam);
+		mode = fam;
+	} else if (modeChanged) {
+		// 切换显示模式时保留当前配色：显示模式 + '·' + 配色名
+		size_t dot = skin.find('·');
+		std::string colorway = (dot == std::string::npos) ? "紫罗兰" : skin.substr(dot);
+		std::string target = mode + colorway;
+		if (!SetGuiSkinPreset(target.c_str())) {
+			std::vector<std::string> all = GetGuiSkinPresetNames();
+			for (const auto& n : all) {
+				if (n.rfind(mode + "·", 0) == 0) { target = n; SetGuiSkinPreset(target.c_str()); break; }
+			}
+		}
+		if (skinS->asString() != target) skinS->setString(target);
+		skin = target;
+	}
+	if (skinChanged || modeChanged || scaleChanged) {
 		UIStyle st = GetStyle();
-		st.custom = true;
-		st.guiBg = CG_RGB(18, 19, 27);
-		st.guiText = CG_RGB(244, 245, 251);
-		st.guiAccent = kAccents[accentIndex(accent)].accent;
-		st.guiBorder = kAccents[accentIndex(accent)].border;
 		st.guiScale = scale;
 		st.guiAlpha = 235;
 		ApplyStyle(st);
 	}
 
 	last.preset = preset;
-	last.accent = accent;
+	last.skin = skin;
+	last.mode = mode;
 	last.layout = layout;
 	last.bg = bg;
 	last.speed = speed;
@@ -172,7 +177,28 @@ int main(int argc, char** argv) {
 	s_appearance.addSetting(Setting::Float("背景亮度", "背景亮度倍率", 1.0f, 0.4f, 1.6f, 0.1f));
 	s_appearance.addSetting(Setting::Float("鼠标聚光", "背景跟随鼠标的柔光", 1.0f, 0.0f, 1.0f, 0.1f));
 	s_appearance.addSetting(Setting::Float("玻璃浓度", "面板暗色玻璃遮罩", 0.5f, 0.0f, 1.0f, 0.05f));
-	s_appearance.addSetting(Setting::Select("强调色", "界面主强调色", "紫罗兰", { "紫罗兰", "青蓝", "翠绿", "琥珀", "粉色" }));
+	{
+		// 显示模式：6 种结构完全不同的界面风格（流光 / 霓虹 / 霜白 / 丝绒 / 极简 / MC像素）
+		std::vector<std::string> modeNames = GetGuiStyleModeNames();
+		Setting mode = Setting::Select("显示模式", "流光 / 霓虹 / 霜白 / 丝绒 / 极简 / MC像素 · 实时生效", "流光", {});
+		mode.options = modeNames;
+		if (!mode.options.empty()) {
+			mode.value = mode.options[0];
+			mode.defaultValue = mode.options[0];
+		}
+		s_appearance.addSetting(mode);
+	}
+	{
+		// 60 套皮肤 / 配色（6 显示模式 × 10 配色），选中后下一帧实时生效
+		std::vector<std::string> skinNames = GetGuiSkinPresetNames();
+		Setting skin = Setting::Select("主题风格", "60 套显示模式×配色组合 · 实时生效", "流光·紫罗兰", {});
+		skin.options = skinNames;
+		if (!skin.options.empty()) {
+			skin.value = skin.options[0];
+			skin.defaultValue = skin.options[0];
+		}
+		s_appearance.addSetting(skin);
+	}
 	s_appearance.addSetting(Setting::Float("界面缩放", "NOVA 面板整体缩放", 1.0f, 0.85f, 1.25f, 0.05f));
 	s_appearance.addSetting(Setting::Select("界面布局", "NOVA 面板 / 彗星式竖条多列", "NOVA 面板", { "NOVA 面板", "竖条 Columns" }));
 	s_appearance.expanded = true;

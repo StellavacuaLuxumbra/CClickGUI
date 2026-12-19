@@ -51,17 +51,32 @@ static void ensureCategoryVisible(int catIndex) {
 }
 
 // ----------------------------------------------------------------------------
-// 滑条取值：x 坐标 → 区间值（按 step 量化）
+// 滑条取值：x 坐标 → 区间值
+//   • 视觉 uiValue 连续跟随鼠标（假高精度小数，显示两位小数）
+//   • 实际 value 仍按 step 量化，模块逻辑不受影响
 // ----------------------------------------------------------------------------
 static void setSliderValueFromX(Setting* s, int x, const c_rect& track) {
 	if (!s || track.r <= track.l) return;
+	float floorV = std::min(s->minVal, s->maxVal);
+	float ceilV = std::max(s->minVal, s->maxVal);
 	float frac = std::clamp((float)(x - track.l) / (float)(track.r - track.l), 0.0f, 1.0f);
 	float raw = s->minVal + frac * (s->maxVal - s->minVal);
-	if (s->step > 0.0f) raw = std::floor(raw / s->step + 0.5f) * s->step;
-	if (raw < s->minVal) raw = s->minVal;
-	if (raw > s->maxVal) raw = s->maxVal;
-	if (s->type == SettingType::Int) s->setInt((int)(raw + (raw >= 0 ? 0.5f : -0.5f)));
-	else s->setFloat(raw);
+	raw = std::clamp(raw, floorV, ceilV);
+	float quant = raw;
+	if (s->step > 0.0f) quant = std::floor(quant / s->step + 0.5f) * s->step;
+	quant = std::clamp(quant, floorV, ceilV);
+	float actual = quant;
+	if (s->type == SettingType::Int) {
+		int iv = (int)(quant + (quant >= 0 ? 0.5f : -0.5f));
+		s->setInt(iv);
+		actual = (float)iv;
+	} else {
+		s->setFloat(quant);
+	}
+	// 平滑视觉：拖动期间不重置，填充/手柄/数值直接取 uiValue
+	s->uiValue = std::clamp(raw, floorV, ceilV);
+	s->uiLastActual = actual;
+	s->uiSmooth = true;
 	autoSaveIfEnabled();
 }
 

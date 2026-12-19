@@ -229,6 +229,7 @@ void drawFadingText2(int x, int y, int w, int h,
 	bool multiLineMsg = false, int* outMsgLines = nullptr);
 void drawToggle(c_rect r, float onFrac, unsigned int borderCol);
 int measureWrappedLines(const std::string& text, int fontPx, int widthPx);     // DWrite 换行测量
+int measureTextWidth(const std::string& text, int fontPx, int weight = 400);   // DWrite 单行宽度测量（光标定位）
 void addHit(int type, c_rect rect, Feature* f, Setting* s, int dir, int tid, const std::string& page);
 inline void addHit(int type, c_rect rect, Feature* f = nullptr, Setting* s = nullptr, int dir = 0, int tid = 0) { addHit(type, rect, f, s, dir, tid, std::string()); }
 }

@@ -13,11 +13,19 @@
     --line: rgba(255, 255, 255, .07);
     --accent: #8b7bff;
     --accent2: #4da3ff;
+    --accent-rgb: 139, 123, 255;
+    --accent2-rgb: 77, 163, 255;
+    --panel-rgb: 11, 12, 19;
+    --surface-rgb: 30, 32, 45;
+    --panel-a: #12131d;
+    --panel-b: #0a0b11;
+    --panel-c: #07080d;
+    --radius-scale: 1;
     --cyan: #55d9ff;
     --green: #4ade80;
     --pink: #ff7ab8;
     --amber: #ffc46b;
-    --radius: 28px;
+    --radius: calc(28px * var(--radius-scale));
     --ease: cubic-bezier(.22, 1, .36, 1);
   }
 
@@ -47,9 +55,9 @@
     position: fixed;
     inset: 0;
     background:
-      radial-gradient(820px circle at 17% 8%, rgba(112, 80, 255, .13), transparent 62%),
-      radial-gradient(760px circle at 88% 84%, rgba(36, 130, 255, .10), transparent 62%),
-      radial-gradient(600px circle at 70% 12%, rgba(255, 90, 180, .045), transparent 60%),
+      radial-gradient(820px circle at 17% 8%, rgba(var(--accent-rgb), .13), transparent 62%),
+      radial-gradient(760px circle at 88% 84%, rgba(var(--accent2-rgb), .10), transparent 62%),
+      radial-gradient(600px circle at 70% 12%, rgba(var(--accent2-rgb), .045), transparent 60%),
       #05060a;
   }
   .scene::after {
@@ -74,7 +82,7 @@
     transform: translate(-50%, -50%);
     border-radius: 50%;
     pointer-events: none;
-    background: radial-gradient(circle, rgba(124, 100, 255, .07), transparent 66%);
+    background: radial-gradient(circle, rgba(var(--accent-rgb), .07), transparent 66%);
     transition: opacity .4s;
     z-index: 0;
   }
@@ -89,7 +97,7 @@
     overflow: hidden;
     border-radius: var(--radius);
     border: 1px solid rgba(255, 255, 255, .095);
-    background: rgba(11, 12, 19, .78);
+    background: rgba(var(--panel-rgb), .78);
     box-shadow:
       0 55px 150px rgba(0, 0, 0, .72),
       0 18px 50px rgba(0, 0, 0, .42),
@@ -117,10 +125,10 @@
     overflow: hidden;
     pointer-events: none;
     background:
-      radial-gradient(70% 90% at 15% 0%, rgba(94, 71, 220, .34), transparent 62%),
-      radial-gradient(55% 70% at 92% 12%, rgba(38, 109, 220, .22), transparent 60%),
-      radial-gradient(70% 80% at 58% 108%, rgba(173, 46, 130, .16), transparent 62%),
-      linear-gradient(150deg, #12131d 0%, #0a0b11 58%, #07080d 100%);
+      radial-gradient(70% 90% at 15% 0%, rgba(var(--accent-rgb), .32), transparent 62%),
+      radial-gradient(55% 70% at 92% 12%, rgba(var(--accent2-rgb), .22), transparent 60%),
+      radial-gradient(70% 80% at 58% 108%, rgba(var(--accent2-rgb), .14), transparent 62%),
+      linear-gradient(150deg, var(--panel-a) 0%, var(--panel-b) 58%, var(--panel-c) 100%);
   }
   .blob {
     position: absolute;
@@ -162,7 +170,7 @@
     inset: 0;
     z-index: 1;
     pointer-events: none;
-    background: radial-gradient(360px circle at var(--mx, 52%) var(--my, 36%), rgba(154, 140, 255, .14), transparent 68%);
+    background: radial-gradient(360px circle at var(--mx, 52%) var(--my, 36%), rgba(var(--accent-rgb), .14), transparent 68%);
     transition: opacity .3s;
   }
 
@@ -227,8 +235,8 @@
     font-weight: 800;
     letter-spacing: .13em;
     color: #dcd7ff;
-    background: rgba(139, 123, 255, .18);
-    border: 1px solid rgba(139, 123, 255, .28);
+    background: rgba(var(--accent-rgb), .18);
+    border: 1px solid rgba(var(--accent-rgb), .28);
   }
   .brand-sub {
     margin-top: 3px;
@@ -444,9 +452,9 @@
     transition: border-color .22s, box-shadow .22s, background .22s;
   }
   .search:focus-within {
-    border-color: rgba(139, 123, 255, .52);
+    border-color: rgba(var(--accent-rgb), .52);
     background: rgba(10, 11, 18, .72);
-    box-shadow: 0 0 0 3px rgba(139, 123, 255, .1), inset 0 1px 0 rgba(255, 255, 255, .04);
+    box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .1), inset 0 1px 0 rgba(255, 255, 255, .04);
   }
   .search svg { flex: none; opacity: .5; }
   .search input {
@@ -548,8 +556,8 @@
     width: 64px;
     border-radius: 7px;
     z-index: 0;
-    background: linear-gradient(135deg, rgba(139, 123, 255, .30), rgba(77, 163, 255, .25));
-    box-shadow: inset 0 0 0 1px rgba(139, 123, 255, .24), 0 4px 14px rgba(100, 80, 255, .10);
+    background: linear-gradient(135deg, rgba(var(--accent-rgb), .30), rgba(var(--accent2-rgb), .25));
+    box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), .24), 0 4px 14px rgba(100, 80, 255, .10);
     transition: left .38s var(--ease), width .22s var(--ease);
   }
   .chip {
@@ -591,7 +599,7 @@
   }
   .act-ring {
     flex: none;
-    filter: drop-shadow(0 0 6px rgba(139, 123, 255, .35));
+    filter: drop-shadow(0 0 6px rgba(var(--accent-rgb), .35));
     overflow: visible;
   }
   #actArc { transition: stroke-dashoffset .5s var(--ease); }
@@ -603,42 +611,42 @@
     overflow-x: hidden;
     padding: 1px 6px 10px 2px;
     scrollbar-width: thin;
-    scrollbar-color: rgba(139, 123, 255, .42) transparent;
+    scrollbar-color: rgba(var(--accent-rgb), .42) transparent;
     -webkit-mask-image: linear-gradient(to bottom, transparent 0, black 10px, black calc(100% - 10px), transparent 100%);
     mask-image: linear-gradient(to bottom, transparent 0, black 10px, black calc(100% - 10px), transparent 100%);
   }
   .list::-webkit-scrollbar { width: 10px; }
   .list::-webkit-scrollbar-track { background: transparent; }
   .list::-webkit-scrollbar-thumb {
-    background: linear-gradient(180deg, rgba(139, 123, 255, .62), rgba(77, 163, 255, .5));
+    background: linear-gradient(180deg, rgba(var(--accent-rgb), .62), rgba(var(--accent2-rgb), .5));
     border: 3px solid transparent;
     border-radius: 99px;
     background-clip: content-box;
   }
-  .list::-webkit-scrollbar-thumb:hover { background: linear-gradient(180deg, #8b7bff, #4da3ff); background-clip: content-box; }
+  .list::-webkit-scrollbar-thumb:hover { background: linear-gradient(180deg, var(--accent), var(--accent2)); background-clip: content-box; }
 
   /* ============================== 功能卡片 ============================== */
   .feature {
     --tile: #8b7bff;
     position: relative;
     margin-bottom: 8px;
-    border-radius: 16px;
+    border-radius: calc(16px * var(--radius-scale));
     border: 1px solid rgba(255, 255, 255, .055);
-    background: linear-gradient(180deg, rgba(32, 34, 47, .6), rgba(20, 22, 31, .78));
+    background: linear-gradient(180deg, rgba(var(--surface-rgb), .6), rgba(var(--panel-rgb), .82));
     box-shadow: 0 10px 24px rgba(0, 0, 0, .12);
     transition: transform .24s var(--ease), border-color .24s, background .24s, box-shadow .24s;
   }
   .feature:hover {
     transform: translateY(-1px);
     border-color: rgba(255, 255, 255, .125);
-    background: linear-gradient(180deg, rgba(38, 40, 55, .68), rgba(23, 25, 35, .82));
+    background: linear-gradient(180deg, rgba(var(--surface-rgb), .8), rgba(var(--panel-rgb), .86));
     box-shadow: 0 14px 34px rgba(0, 0, 0, .2);
   }
   .feature.enabled {
     border-color: color-mix(in srgb, var(--tile) 22%, transparent);
     background:
       linear-gradient(90deg, color-mix(in srgb, var(--tile) 9%, transparent), transparent 44%),
-      linear-gradient(180deg, rgba(34, 36, 50, .72), rgba(20, 22, 31, .84));
+      linear-gradient(180deg, rgba(var(--surface-rgb), .72), rgba(var(--panel-rgb), .88));
     box-shadow: 0 12px 34px color-mix(in srgb, var(--tile) 8%, transparent);
   }
   .feature::after {
@@ -668,7 +676,7 @@
     gap: 13px;
     min-height: 66px;
     padding: 11px 12px 11px 13px;
-    border-radius: 16px;
+    border-radius: calc(16px * var(--radius-scale));
     cursor: pointer;
   }
   .tile {
@@ -1030,9 +1038,9 @@
     border-radius: 18px;
     font-size: 20px;
     color: var(--accent);
-    background: rgba(139, 123, 255, .09);
-    border: 1px solid rgba(139, 123, 255, .16);
-    box-shadow: 0 0 30px rgba(139, 123, 255, .1);
+    background: rgba(var(--accent-rgb), .09);
+    border: 1px solid rgba(var(--accent-rgb), .16);
+    box-shadow: 0 0 30px rgba(var(--accent-rgb), .1);
   }
   .empty b { font-size: 12px; font-weight: 600; color: #c9cddd; }
   .empty span { font-size: 10px; }
@@ -1145,7 +1153,7 @@
     opacity: 0;
     pointer-events: none;
     backdrop-filter: blur(20px);
-    box-shadow: 0 24px 70px rgba(0, 0, 0, .58), 0 0 40px rgba(139, 123, 255, .12);
+    box-shadow: 0 24px 70px rgba(0, 0, 0, .58), 0 0 40px rgba(var(--accent-rgb), .12);
     transition: opacity .32s, transform .32s var(--ease);
   }
   .reopen.show { opacity: 1; pointer-events: auto; transform: translate(-50%, -50%) scale(1); }
@@ -1157,6 +1165,102 @@
     box-shadow: 0 0 12px var(--accent);
   }
   .reopen kbd { margin-left: 4px; }
+
+  /* ============================== 6 种显示模式 / 60 套主题实时切换 ============================== */
+  body[data-skin-mode="pixel"] *, body[data-skin-mode="pixel"] *::before, body[data-skin-mode="pixel"] *::after { border-radius: 0 !important; }
+  body[data-skin-mode="pixel"] .window,
+  body[data-skin-mode="pixel"] .feature,
+  body[data-skin-mode="pixel"] .vcol,
+  body[data-skin-mode="pixel"] .search,
+  body[data-skin-mode="pixel"] .vtop {
+    border: 2px solid #08080a !important;
+    box-shadow: 4px 4px 0 rgba(0, 0, 0, .65) !important;
+    background: linear-gradient(180deg, rgb(var(--surface-rgb)), rgb(var(--panel-rgb))) !important;
+  }
+  body[data-skin-mode="pixel"] .window-bg {
+    background-image:
+      repeating-linear-gradient(0deg, rgba(255,255,255,.055) 0 8px, transparent 8px 16px),
+      repeating-linear-gradient(90deg, rgba(255,255,255,.04) 0 8px, transparent 8px 16px) !important;
+  }
+  body[data-skin-mode="pixel"] .window, body[data-skin-mode="pixel"] .main,
+  body[data-skin-mode="pixel"] .sidebar { font-family: "SimSun", "Microsoft YaHei UI", serif !important; }
+  body[data-skin-mode="neon"] .window {
+    box-shadow: 0 0 0 2px var(--accent), 0 0 38px rgba(var(--accent-rgb), .5), 0 50px 140px rgba(0,0,0,.7) !important;
+  }
+  body[data-skin-mode="neon"] .window-bg::after {
+    background:
+      repeating-linear-gradient(0deg, rgba(var(--accent-rgb), .07) 0 1px, transparent 1px 4px),
+      linear-gradient(180deg, rgba(3,4,8,.5), rgba(3,4,8,.65)) !important;
+  }
+  body[data-skin-mode="neon"] .feature, body[data-skin-mode="neon"] .vcol {
+    border-radius: 4px !important;
+    border-color: rgba(var(--accent-rgb), .45) !important;
+  }
+  body[data-skin-mode="neon"] .feature.enabled { box-shadow: 0 0 20px rgba(var(--accent-rgb), .35) !important; }
+  body[data-skin-mode="frost"] .window { background: rgba(236, 242, 251, .96) !important; color: #162030 !important; }
+  body[data-skin-mode="frost"] .feature, body[data-skin-mode="frost"] .vcol {
+    background: linear-gradient(180deg, #fff, #e6eef8) !important; color: #162030 !important;
+    border-color: rgba(50, 70, 100, .28) !important;
+  }
+  body[data-skin-mode="frost"] .brand-name, body[data-skin-mode="frost"] .nav-name,
+  body[data-skin-mode="frost"] .fname, body[data-skin-mode="frost"] h1,
+  body[data-skin-mode="frost"] .sub, body[data-skin-mode="frost"] .fdesc,
+  body[data-skin-mode="frost"] .side-foot, body[data-skin-mode="frost"] .list-head { color: #162030 !important; }
+  body[data-skin-mode="minimal"] .window, body[data-skin-mode="minimal"] .feature, body[data-skin-mode="minimal"] .vcol {
+    box-shadow: none !important; border-radius: 4px !important;
+  }
+  body[data-skin-mode="minimal"] .window { background: rgba(16, 16, 18, .94) !important; }
+  .skin-dock {
+    position: fixed;
+    left: 50%;
+    top: 14px;
+    transform: translateX(-50%);
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 8px 5px 12px;
+    border-radius: 999px;
+    background: rgba(var(--panel-rgb), .86);
+    border: 1px solid rgba(255, 255, 255, .11);
+    box-shadow: 0 14px 40px rgba(0, 0, 0, .45), 0 0 26px rgba(var(--accent-rgb), .14);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    color: var(--sub);
+    font-size: 10px;
+    letter-spacing: .04em;
+    transition: border-color .25s, box-shadow .25s;
+  }
+  .skin-dock .skin-orb {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    box-shadow: 0 0 10px var(--accent);
+  }
+  .skin-dock select {
+    appearance: none;
+    -webkit-appearance: none;
+    border: 1px solid rgba(255, 255, 255, .09);
+    background-color: rgba(255, 255, 255, .05);
+    background-image:
+      linear-gradient(45deg, transparent 50%, var(--sub) 50%),
+      linear-gradient(135deg, var(--sub) 50%, transparent 50%);
+    background-position: calc(100% - 13px) 50%, calc(100% - 9px) 50%;
+    background-size: 4px 4px, 4px 4px;
+    background-repeat: no-repeat;
+    color: #eef0f7;
+    border-radius: 999px;
+    padding: 5px 26px 5px 10px;
+    font: inherit;
+    font-size: 10.5px;
+    cursor: pointer;
+    outline: none;
+    transition: border-color .2s, background-color .2s;
+  }
+  .skin-dock select:hover { background-color: rgba(255, 255, 255, .09); }
+  .skin-dock select:focus { border-color: rgba(var(--accent-rgb), .55); }
+  .skin-dock option, .skin-dock optgroup { background: #14161f; color: #eef0f7; }
 
   /* ============================== 彗星式竖条多列模式 ============================== */
   .columns-view { display: none; }
@@ -1230,7 +1334,7 @@
     overflow-x: auto;
     overflow-y: hidden;
     scrollbar-width: thin;
-    scrollbar-color: rgba(139, 123, 255, .4) transparent;
+    scrollbar-color: rgba(var(--accent-rgb), .4) transparent;
   }
   .vcol {
     --c: #8b7bff;
@@ -1240,11 +1344,11 @@
     max-height: 100%;
     display: flex;
     flex-direction: column;
-    border-radius: 18px;
+    border-radius: calc(18px * var(--radius-scale));
     border: 1px solid rgba(255, 255, 255, .13);
     background:
       radial-gradient(120% 80% at 20% 0%, color-mix(in srgb, var(--c) 34%, transparent), transparent 62%),
-      linear-gradient(180deg, rgba(22, 24, 38, .68), rgba(8, 9, 15, .86));
+      linear-gradient(180deg, rgba(var(--surface-rgb), .68), rgba(var(--panel-rgb), .88));
     backdrop-filter: blur(28px) saturate(140%);
     -webkit-backdrop-filter: blur(28px) saturate(140%);
     box-shadow: 0 22px 60px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .09);
@@ -1271,10 +1375,10 @@
     flex-direction: column;
     gap: 4px;
     scrollbar-width: thin;
-    scrollbar-color: rgba(139, 123, 255, .45) transparent;
+    scrollbar-color: rgba(var(--accent-rgb), .45) transparent;
   }
   .vbody::-webkit-scrollbar { width: 6px; }
-  .vbody::-webkit-scrollbar-thumb { background: rgba(139, 123, 255, .5); border-radius: 99px; }
+  .vbody::-webkit-scrollbar-thumb { background: rgba(var(--accent-rgb), .5); border-radius: 99px; }
   .vfeat {
     --tile: #8b7bff;
     flex: none;
@@ -1338,9 +1442,9 @@
     margin: 80px auto;
     display: flex; flex-direction: column; align-items: center; gap: 8px;
     padding: 28px 38px;
-    border-radius: 18px;
+    border-radius: calc(18px * var(--radius-scale));
     border: 1px solid rgba(255, 255, 255, .1);
-    background: rgba(16, 17, 26, .78);
+    background: rgba(var(--surface-rgb), .78);
     backdrop-filter: blur(24px);
     color: var(--faint);
   }
@@ -1379,7 +1483,7 @@
         <div class="logo">C</div>
         <div>
           <div class="brand-name">CClickGUI <span class="nova-badge">NOVA</span></div>
-          <div class="brand-sub">v3.3 · GPU INTERFACE</div>
+          <div class="brand-sub">v3.4 · NOVA</div>
         </div>
       </div>
 
@@ -1387,7 +1491,6 @@
       <nav class="nav" id="nav" aria-label="分类导航"></nav>
 
       <div class="side-foot">
-        <div class="status-line"><span class="pulse"></span> D3D11 · 硬件加速</div>
         <div class="hotkey-line">
           <span>呼出面板</span>
           <span class="spacer"></span>
@@ -1457,7 +1560,7 @@
 
       <footer class="foot">
         <span class="hint" id="hint">左键点击模块开关 · 点击右侧箭头展开设置</span>
-        <span class="engine">NOVA ENGINE · v3.3</span>
+        <span class="engine">NOVA ENGINE · v3.4</span>
       </footer>
     </main>
 
@@ -1493,6 +1596,12 @@
       <div class="vcols" id="vcols"></div>
     </div>
   </section>
+</div>
+
+<div class="skin-dock" title="6 种显示模式 × 10 套配色 · 点选后实时生效">
+  <span class="skin-orb"></span>
+  <span>主题风格</span>
+  <select id="skinSelect" aria-label="主题皮肤"></select>
 </div>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
@@ -1754,9 +1863,9 @@
 
   function formatSettingValue(s) {
     if (s.type === "slider") {
+      // 3.4：统一显示两位「假高精度」小数（Int 滑条同样如 8.00）
       const v = Number(s.value);
-      const text = (Number(s.step) < 1) ? v.toFixed(1) : String(Math.round(v));
-      return text + (s.suffix || "");
+      return v.toFixed(2) + (s.suffix || "");
     }
     return String(s.value);
   }
@@ -2475,7 +2584,77 @@
     showToast("NOVA 界面已就绪", "这是全新的 GPU 面板设计预览：动态网格背景、玻璃质感与可交互组件。", "#8b7bff", "✦", 6200);
   }, 1100);
 
+  // ------- 3.4：6 种显示模式 × 10 配色 = 60 套皮肤实时切换 -------
+  const SKIN_COLORWAYS = [
+    { name: "紫罗兰", accent: [139, 123, 255], accent2: [77, 163, 255] },
+    { name: "青空",   accent: [79, 195, 255],  accent2: [123, 140, 255] },
+    { name: "薄荷",   accent: [94, 230, 168],  accent2: [60, 199, 232] },
+    { name: "琥珀",   accent: [255, 196, 107], accent2: [255, 122, 89] },
+    { name: "绯红",   accent: [255, 95, 126],  accent2: [255, 154, 107] },
+    { name: "樱花",   accent: [255, 138, 194], accent2: [181, 140, 255] },
+    { name: "金盏",   accent: [255, 209, 102], accent2: [255, 142, 83] },
+    { name: "深海",   accent: [63, 124, 255],  accent2: [54, 209, 220] },
+    { name: "苔原",   accent: [155, 216, 107], accent2: [70, 194, 168] },
+    { name: "星云",   accent: [192, 132, 252], accent2: [244, 114, 182] }
+  ];
+  const SKIN_FAMILIES = [
+    { key: "glass",   name: "流光",   panel: [8, 10, 18],    surface: [38, 41, 60],  radius: 1.00, panelMix: 0.05, surfaceMix: 0.10 },
+    { key: "neon",    name: "霓虹",   panel: [4, 4, 10],     surface: [14, 14, 30],  radius: 0.18, panelMix: 0.06, surfaceMix: 0.10 },
+    { key: "frost",   name: "霜白",   panel: [232, 239, 249], surface: [252, 253, 255], radius: 1.05, panelMix: 0.05, surfaceMix: 0.04 },
+    { key: "velvet",  name: "丝绒",   panel: [24, 12, 28],   surface: [58, 34, 64],  radius: 1.35, panelMix: 0.07, surfaceMix: 0.14 },
+    { key: "minimal", name: "极简",   panel: [16, 16, 18],   surface: [28, 28, 32],  radius: 0.26, panelMix: 0.015, surfaceMix: 0.02 },
+    { key: "pixel",   name: "MC像素", panel: [30, 32, 40],   surface: [62, 64, 74],  radius: 0.00, panelMix: 0.05, surfaceMix: 0.10 }
+  ];
+  const mixRgb = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+  const scaleRgb = (a, k) => a.map(v => Math.max(0, Math.min(255, Math.round(v * k))));
+  const hexRgb = (a) => "#" + a.map(v => v.toString(16).padStart(2, "0")).join("");
+
+  function applySkin(fam, col) {
+    const accent = col.accent, accent2 = col.accent2;
+    const panelTint = mixRgb(fam.panel, accent, fam.panelMix);
+    const surfaceTint = mixRgb(mixRgb(fam.surface, accent, fam.surfaceMix), accent2, 0.04);
+    const root = document.documentElement.style;
+    root.setProperty("--accent", hexRgb(accent));
+    root.setProperty("--accent2", hexRgb(accent2));
+    root.setProperty("--accent-rgb", accent.join(", "));
+    root.setProperty("--accent2-rgb", accent2.join(", "));
+    root.setProperty("--panel-rgb", panelTint.join(", "));
+    root.setProperty("--surface-rgb", surfaceTint.join(", "));
+    root.setProperty("--panel-a", hexRgb(scaleRgb(panelTint, 1.15)));
+    root.setProperty("--panel-b", hexRgb(scaleRgb(panelTint, 0.84)));
+    root.setProperty("--panel-c", hexRgb(scaleRgb(panelTint, 0.62)));
+    root.setProperty("--radius-scale", String(fam.radius));
+    if (document.body) document.body.dataset.skinMode = fam.key;
+  }
+
+  function initSkinSelect() {
+    const sel = document.getElementById("skinSelect");
+    if (!sel) return;
+    SKIN_FAMILIES.forEach((fam) => {
+      const group = document.createElement("optgroup");
+      group.label = fam.name;
+      SKIN_COLORWAYS.forEach((col) => {
+        const opt = document.createElement("option");
+        opt.value = fam.name + "·" + col.name;
+        opt.textContent = fam.name + "·" + col.name;
+        group.appendChild(opt);
+      });
+      sel.appendChild(group);
+    });
+    const applyByName = (name) => {
+      for (const fam of SKIN_FAMILIES) {
+        for (const col of SKIN_COLORWAYS) {
+          if (fam.name + "·" + col.name === name) { applySkin(fam, col); return; }
+        }
+      }
+    };
+    sel.addEventListener("change", () => applyByName(sel.value));
+    sel.value = SKIN_FAMILIES[0].name + "·" + SKIN_COLORWAYS[0].name;
+    applyByName(sel.value);
+  }
+
   // ------- 启动 -------
+  initSkinSelect();
   buildNav();
   renderList();
 })();

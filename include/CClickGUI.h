@@ -5,12 +5,12 @@
 //  版本
 // ============================================================================
 #define CGUI_VERSION_MAJOR 3
-#define CGUI_VERSION_MINOR 3
+#define CGUI_VERSION_MINOR 4
 #define CGUI_VERSION_PATCH 0
-#define CGUI_VERSION_STRING "3.3.0"
+#define CGUI_VERSION_STRING "3.4.0"
 
 // ============================================================================
-//  CClickGUI 3.3 「NOVA」— 现代化 C++20 ClickGUI 框架（Win32，GPU 渲染）
+//  CClickGUI 3.4 「NOVA / Styles」— 现代化 C++20 ClickGUI 框架（Win32，GPU 渲染）
 //  提取自 LuxumbraCilent 3.0 的 ClickGUI 子系统并重构为独立框架。
 //
 //  架构：
@@ -22,6 +22,8 @@
 //      设置井 + 底部状态栏；布局 / 命中 / 滚动共用 computeLayout()
 //    • 彗星式竖条多列（GuiMode::Columns）：每个分类一条独立竖栏，
 //      每栏各自拥有 GPU 背景、独立滚动与列内设置展开
+//    • 6 种显示模式（流光 / 霓虹 / 霜白 / 丝绒 / 极简 / MC像素）× 10 配色
+//      = 60 套皮肤预设，实时切换；滑条平滑假精度小数；多列下拉网格
 //    • 现代 Shader：HLSL 背景 / 全屏后处理管线（D3DCompile 运行时编译
 //      ps_4_0），背景支持 cguiMouse 鼠标聚光
 //    • 渲染时构建命中区域（Hit）列表，点击时逆序遍历命中测试
@@ -176,6 +178,10 @@ struct Setting {
 	float minVal = 0.0f, maxVal = 1.0f, step = 1.0f;
 	std::string page;                      // 非空时只显示在指定分页
 	std::vector<std::string> options;      // SettingType::Select 候选列表
+	// 仅用于滑条 UI 的平滑视觉值（高精度假小数，不参与配置保存 / 模块逻辑）
+	float uiValue = 0.0f;
+	float uiLastActual = 0.0f;
+	bool uiSmooth = false;
 
 	Setting() = default;
 	static Setting Bool(std::string_view n, std::string_view d, bool v, std::string_view pg = {}) {
@@ -363,10 +369,24 @@ private:
 // ============================================================================
 // 样式
 // ============================================================================
+// 显示模式（风格家族）：每种模式拥有明显不同的渲染结构，而不仅是换色
+//   Glass   流光：现代玻璃拟态（大圆角 / 渐变 / 柔光）
+//   Neon    霓虹：赛博霓虹（近黑底 / 微小圆角 / 霓虹描边发光 / 扫描线）
+//   Frost   霜白：浅色磨砂（亮色面板 / 深色文字 / 冷色描边）
+//   Velvet  丝绒：华丽大圆角（双层描边 / 柔和渐变）
+//   Minimal 极简：扁平（小圆角 / 无阴影 / 细线与纯色）
+//   Pixel   MC像素：方块像素风（直角 / 黑色粗边 / 斜面高光 / 抖动纹理 / 宋体）
+enum class GuiStyleMode { Glass = 0, Neon = 1, Frost = 2, Velvet = 3, Minimal = 4, Pixel = 5 };
+
 struct UIStyle {
 	bool custom = false;
 	unsigned int guiBg = CG_RGB(18, 19, 27), guiText = CG_RGB(244, 245, 251);
 	unsigned int guiAccent = CG_RGB(139, 123, 255), guiBorder = CG_RGB(60, 64, 82);
+	unsigned int guiAccent2 = 0;        // 第二强调色（0 = 自动由 guiAccent 推导）
+	unsigned int guiPanelTint = 0;      // 面板玻璃底 RGB（0 = 默认深色）
+	unsigned int guiSurfaceTint = 0;    // 卡片 / 行表面 RGB（0 = 默认深色）
+	float guiRadiusScale = 1.0f;        // 圆角倍率（0.5 ~ 1.6）
+	GuiStyleMode guiStyleMode = GuiStyleMode::Glass;  // 显示模式
 	int guiBorderWidth = 2;
 	unsigned char guiAlpha = 235;
 	float guiScale = 1.0f;
@@ -392,6 +412,15 @@ CGUI_API AppearanceOptions GetAppearanceOptions();
 enum class GuiMode { Panel, Columns };
 CGUI_API void SetGuiMode(GuiMode mode);
 CGUI_API [[nodiscard]] GuiMode GetGuiMode();
+
+CGUI_API bool SetGuiStyleMode(GuiStyleMode mode);
+CGUI_API [[nodiscard]] GuiStyleMode GetGuiStyleMode();
+CGUI_API std::vector<std::string> GetGuiStyleModeNames();
+
+// 皮肤 / 配色预设：6 种显示模式 × 10 套配色 = 60 套
+//（如「流光·紫罗兰」「霓虹·薄荷」「MC像素·星云」）
+CGUI_API bool SetGuiSkinPreset(const char* presetName);
+CGUI_API std::vector<std::string> GetGuiSkinPresetNames();
 
 struct NotifyStyle {
 	unsigned int bg = CG_RGB(24, 26, 37), text = CG_RGB(244, 245, 251), accent = CG_RGB(139, 123, 255);

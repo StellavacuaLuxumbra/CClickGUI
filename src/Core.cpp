@@ -120,6 +120,158 @@ void SetGuiMode(GuiMode mode) {
 	c.selectDropdown.set = nullptr;
 }
 GuiMode GetGuiMode() { return detail::ctx().guiMode; }
+
+// ============================================================================
+// 60 套皮肤 / 配色预设：6 种显示模式（风格家族） × 10 套配色
+// ============================================================================
+namespace {
+
+struct SkinColorway { const char* name; unsigned int accent, accent2; };
+struct SkinFamily {
+	const char* name;
+	GuiStyleMode mode;
+	unsigned int panel, surface, border, text;
+	float radius;
+	float panelMix, surfaceMix, borderMix;
+	const char* fontName;
+};
+struct SkinPreset {
+	std::string name;
+	unsigned int accent, accent2, border, bg, text, panelTint, surfaceTint;
+	float radiusScale;
+	GuiStyleMode mode;
+	const char* fontName;
+	int colorway;
+};
+
+int g_currentColorway = 0;
+
+unsigned int mixRgb(unsigned int a, unsigned int b, float t) {
+	unsigned int r = (unsigned int)((float)CG_R(a) + ((float)CG_R(b) - (float)CG_R(a)) * t + 0.5f);
+	unsigned int g = (unsigned int)((float)CG_G(a) + ((float)CG_G(b) - (float)CG_G(a)) * t + 0.5f);
+	unsigned int bl = (unsigned int)((float)CG_B(a) + ((float)CG_B(b) - (float)CG_B(a)) * t + 0.5f);
+	return CG_RGB(r, g, bl);
+}
+unsigned int scaleRgb(unsigned int c, float k) {
+	return CG_RGB((int)(CG_R(c) * k + 0.5f), (int)(CG_G(c) * k + 0.5f), (int)(CG_B(c) * k + 0.5f));
+}
+
+const SkinColorway kSkinColorways[] = {
+	{ "紫罗兰", CG_RGB(139, 123, 255), CG_RGB(77, 163, 255) },
+	{ "青空",   CG_RGB(79, 195, 255),  CG_RGB(123, 140, 255) },
+	{ "薄荷",   CG_RGB(94, 230, 168),  CG_RGB(60, 199, 232) },
+	{ "琥珀",   CG_RGB(255, 196, 107), CG_RGB(255, 122, 89) },
+	{ "绯红",   CG_RGB(255, 95, 126),  CG_RGB(255, 154, 107) },
+	{ "樱花",   CG_RGB(255, 138, 194), CG_RGB(181, 140, 255) },
+	{ "金盏",   CG_RGB(255, 209, 102), CG_RGB(255, 142, 83) },
+	{ "深海",   CG_RGB(63, 124, 255),  CG_RGB(54, 209, 220) },
+	{ "苔原",   CG_RGB(155, 216, 107), CG_RGB(70, 194, 168) },
+	{ "星云",   CG_RGB(192, 132, 252), CG_RGB(244, 114, 182) },
+};
+
+const SkinFamily kSkinFamilies[] = {
+	{ "流光", GuiStyleMode::Glass,   CG_RGB(8, 10, 18),    CG_RGB(38, 41, 60),   CG_RGB(150, 158, 188), CG_RGB(244, 245, 251), 1.00f, 0.05f, 0.10f, 0.35f, "" },
+	{ "霓虹", GuiStyleMode::Neon,    CG_RGB(4, 4, 10),     CG_RGB(14, 14, 30),   CG_RGB(225, 232, 255), CG_RGB(250, 250, 255), 0.00f, 0.06f, 0.10f, 0.85f, "" },
+	{ "霜白", GuiStyleMode::Frost,   CG_RGB(232, 239, 249), CG_RGB(252, 253, 255), CG_RGB(150, 170, 200), CG_RGB(22, 32, 48),   1.05f, 0.05f, 0.04f, 0.30f, "" },
+	{ "丝绒", GuiStyleMode::Velvet,  CG_RGB(24, 12, 28),   CG_RGB(58, 34, 64),   CG_RGB(226, 188, 214), CG_RGB(253, 246, 250), 1.35f, 0.07f, 0.14f, 0.40f, "" },
+	{ "极简", GuiStyleMode::Minimal, CG_RGB(16, 16, 18),   CG_RGB(28, 28, 32),   CG_RGB(180, 180, 190), CG_RGB(238, 238, 242), 0.26f, 0.015f, 0.02f, 0.10f, "" },
+	{ "MC像素", GuiStyleMode::Pixel, CG_RGB(30, 32, 40),   CG_RGB(62, 64, 74),   CG_RGB(42, 42, 48),    CG_RGB(248, 248, 244), 0.00f, 0.05f, 0.10f, 0.45f, "SimSun" },
+};
+
+const std::vector<SkinPreset>& skinPresets() {
+	static const std::vector<SkinPreset> presets = [] {
+		std::vector<SkinPreset> out;
+		const int nf = (int)(sizeof(kSkinFamilies) / sizeof(kSkinFamilies[0]));
+		const int nc = (int)(sizeof(kSkinColorways) / sizeof(kSkinColorways[0]));
+		out.reserve((size_t)(nf * nc));
+		for (int fi = 0; fi < nf; ++fi) {
+			const SkinFamily& fam = kSkinFamilies[fi];
+			for (int ci = 0; ci < nc; ++ci) {
+				const SkinColorway& col = kSkinColorways[ci];
+				SkinPreset p;
+				p.name = std::string(fam.name) + "·" + col.name;
+				p.accent = col.accent;
+				p.accent2 = col.accent2;
+				p.panelTint = mixRgb(fam.panel, col.accent, fam.panelMix);
+				p.surfaceTint = mixRgb(mixRgb(fam.surface, col.accent, fam.surfaceMix), col.accent2, 0.04f);
+				p.border = mixRgb(fam.border, col.accent, fam.borderMix);
+				p.bg = scaleRgb(p.panelTint, 0.88f);
+				p.text = fam.text;
+				p.radiusScale = fam.radius;
+				p.mode = fam.mode;
+				p.fontName = fam.fontName;
+				p.colorway = ci;
+				out.push_back(std::move(p));
+			}
+		}
+		return out;
+	}();
+	return presets;
+}
+
+const SkinPreset* findSkinPreset(const char* name) {
+	if (!name || !*name) return nullptr;
+	for (const auto& p : skinPresets())
+		if (p.name == name) return &p;
+	return nullptr;
+}
+
+void applyPreset(const SkinPreset& p) {
+	UIStyle st = GetStyle();
+	st.custom = true;
+	st.guiAccent = p.accent;
+	st.guiAccent2 = p.accent2;
+	st.guiBorder = p.border;
+	st.guiBg = p.bg;
+	st.guiText = p.text;
+	st.guiPanelTint = p.panelTint;
+	st.guiSurfaceTint = p.surfaceTint;
+	st.guiRadiusScale = p.radiusScale;
+	st.guiStyleMode = p.mode;
+	st.guiFontName = (p.fontName && *p.fontName) ? p.fontName : "Microsoft YaHei UI";
+	g_currentColorway = p.colorway;
+	ApplyStyle(st);
+}
+
+} // anonymous namespace
+
+bool SetGuiSkinPreset(const char* presetName) {
+	const SkinPreset* p = findSkinPreset(presetName);
+	if (!p) return false;
+	applyPreset(*p);
+	return true;
+}
+
+std::vector<std::string> GetGuiSkinPresetNames() {
+	std::vector<std::string> names;
+	const auto& presets = skinPresets();
+	names.reserve(presets.size());
+	for (const auto& p : presets) names.push_back(p.name);
+	return names;
+}
+
+bool SetGuiStyleMode(GuiStyleMode mode) {
+	const auto& presets = skinPresets();
+	const size_t nc = sizeof(kSkinColorways) / sizeof(kSkinColorways[0]);
+	int cw = g_currentColorway;
+	if (cw < 0 || cw >= (int)nc) cw = 0;
+	for (const auto& p : presets) {
+		if (p.mode == mode && p.colorway == cw) { applyPreset(p); return true; }
+	}
+	for (const auto& p : presets) {
+		if (p.mode == mode) { applyPreset(p); return true; }
+	}
+	return false;
+}
+
+GuiStyleMode GetGuiStyleMode() {
+	return detail::ctx().style.custom ? detail::ctx().style.guiStyleMode : GuiStyleMode::Glass;
+}
+
+std::vector<std::string> GetGuiStyleModeNames() {
+	return { "流光", "霓虹", "霜白", "丝绒", "极简", "MC像素" };
+}
+
 NotifyStyle GetNotifyStyle() { return detail::ctx().notifyStyle; }
 void SetNotifyStyle(const NotifyStyle& ns) { detail::ctx().notifyStyle = ns; }
 

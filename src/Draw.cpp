@@ -166,6 +166,20 @@ int measureWrappedLines(const std::string& text, int fontPx, int widthPx) {
 	return std::max(1u, lines);
 }
 
+// DWrite 单行文本宽度测量：搜索框光标定位等场景必须与实际排版一致
+int measureTextWidth(const std::string& text, int fontPx, int weight) {
+	if (text.empty()) return 0;
+	int h = std::max(8, fontPx * 3);
+	IDWriteTextLayout* layout = makeLayout(text, fontPx, weight, 100000, h, false, false, ALIGN_LEFT | ALIGN_TOP);
+	if (!layout) return 0;
+	DWRITE_TEXT_METRICS tm{};
+	int w = 0;
+	if (SUCCEEDED(layout->GetMetrics(&tm)))
+		w = (int)std::lround(tm.widthIncludingTrailingWhitespace);
+	layout->Release();
+	return w;
+}
+
 // ----------------------------------------------------------------------------
 // 几何基元
 // ----------------------------------------------------------------------------
