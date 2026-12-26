@@ -18,8 +18,8 @@ namespace {
 
 // 包围盒合并（并集）
 void unionInto(c_rect& a, const c_rect& b) {
-	if (b.width() <= 0 || b.height() <= 0) return;
-	if (a.width() <= 0 || a.height() <= 0) { a = b; return; }
+	if (util::rectIsEmpty(b)) return;
+	if (util::rectIsEmpty(a)) { a = b; return; }
 	a.l = std::min(a.l, b.l); a.t = std::min(a.t, b.t);
 	a.r = std::max(a.r, b.r); a.b = std::max(a.b, b.b);
 }
@@ -61,6 +61,11 @@ void updateLayered() {
 	s_lastMouseX = mx; s_lastMouseY = my;
 	c.mouseX = mx; c.mouseY = my;
 
+	// 先推进动画（面板开合 / 展开 / 开关等），再据此决定脏检查、背景区域与是否绘制。
+	// 必须在背景着色器之前更新 guiAnim，否则关闭动画最后一帧可能只画出背景却没有 GUI，
+	// 导致关闭后残留一层面板背景。renderAll() 不再重复推进动画。
+	anim::updateAnims();
+
 	bool hasToasts = false;
 	{
 		std::lock_guard<std::recursive_mutex> lock(c.mtx);
@@ -70,8 +75,11 @@ void updateLayered() {
 		|| (c.catSwitchT < 0.999f && c.catSwitchT > 0.001f)
 		|| (c.filterAnim < 0.999f && c.filterAnim > 0.001f);
 	bool guiDrawRequested = c.guiVisible || hasPendingAnim;
+	// 上一帧仍有内容区域时，即使动画刚结束也需要再渲染并读回一次空帧，
+	// 把消失的 GUI / 背景 / Toast 区域清成透明，避免关闭后残留残影。
+	bool hasLastContent = !util::rectIsEmpty(c.lastContentRect);
 	// 有可见内容时，启用的 HLSL pass（可能基于时间做动画）驱动逐帧重绘
-	bool dirty = guiDrawRequested || hasToasts || c.editReq.pending || mouseMoved
+	bool dirty = guiDrawRequested || hasToasts || c.editReq.pending || mouseMoved || hasLastContent
 		|| ((guiDrawRequested || hasToasts) && anyShaderPassEnabled());
 	if (!dirty) return;
 
@@ -109,7 +117,7 @@ void updateLayered() {
 	c_rect readRegion = c.lastContentRect;
 	unionInto(readRegion, c.contentRect);
 	c.lastContentRect = c.contentRect;
-	if (readRegion.width() > 0 && readRegion.height() > 0)
+	if (!util::rectIsEmpty(readRegion))
 		rhi::readbackRegion(readRegion, c.preFb);
 
 	// 帧内容与鼠标均未变化则跳过呈现

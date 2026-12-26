@@ -724,8 +724,8 @@ namespace render {
 // 包围盒
 // ----------------------------------------------------------------------------
 static void unionRect(c_rect& a, const c_rect& b) {
-	if (b.width() <= 0 || b.height() <= 0) return;
-	if (a.width() <= 0 || a.height() <= 0) { a = b; return; }
+	if (rectIsEmpty(b)) return;
+	if (rectIsEmpty(a)) { a = b; return; }
 	a.l = std::min(a.l, b.l); a.t = std::min(a.t, b.t);
 	a.r = std::max(a.r, b.r); a.b = std::max(a.b, b.b);
 }
@@ -2754,13 +2754,14 @@ void renderAll() {
 	size_t requiredSize = (size_t)c.w * c.h;
 	if (c.preFb.size() != requiredSize) c.preFb.resize(requiredSize, 0);
 	if (c.clipRect.r == 0 && c.clipRect.b == 0) c.clipRect.set(0, 0, c.w - 1, c.h - 1);
-	anim::updateAnims();
 	anim::updateToasts();
 	c.hits.clear();
 	c.contentRect.set(0, 0, 0, 0);
 
-	bool shouldDrawGui = c.guiAnim > 0.005f;
-	if (shouldDrawGui) renderClickGui();
+	// 与背景着色器 / renderClickGui 内部的 openEase 阈值保持一致：
+	// 只要 guiAnim 仍大于 0 就交给 renderClickGui 自行判断（openEase <= 0.001 时直接返回），
+	// 避免出现「只画了背景但未画 GUI」的残影帧。
+	if (c.guiAnim > 0.0f) renderClickGui();
 	renderSelectDropdownOverlay();
 	renderToast();
 	renderHotkeyCaptureOverlay();

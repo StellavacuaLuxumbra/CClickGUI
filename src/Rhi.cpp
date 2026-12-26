@@ -403,7 +403,9 @@ bool readbackRegion(const c_rect& reg, std::vector<unsigned int>& full) {
 	if (r.width() <= 0 || r.height() <= 0) return false;
 
 	D3D11_BOX box = { (UINT)r.l, (UINT)r.t, 0, (UINT)r.r + 1, (UINT)r.b + 1, 1 };
-	g.ctx->CopySubresourceRegion(g.staging, 0, (UINT)r.l, (UINT)r.t, 0, g.tex[0], 0, &box);
+	// 源区域拷贝到 staging 的 (0,0)：staging 第 0 行对应源第 r.t 行，
+	// 因此后续按 (y - r.t) 读取行偏移；若把目标偏移写成 (r.l, r.t) 会导致行错位残留。
+	g.ctx->CopySubresourceRegion(g.staging, 0, 0, 0, 0, g.tex[0], 0, &box);
 
 	D3D11_MAPPED_SUBRESOURCE m = {};
 	if (FAILED(g.ctx->Map(g.staging, 0, D3D11_MAP_READ, 0, &m))) return false;

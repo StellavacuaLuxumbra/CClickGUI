@@ -1,6 +1,6 @@
 # CClickGUI
 
-> 当前版本：**3.4.0 「NOVA / Styles」** · [更新日志](CHANGELOG.md)
+> 当前版本：**3.4.1 「NOVA / Styles」** · [更新日志](CHANGELOG.md)
 
 现代化 C++20 ClickGUI 框架（Win32，GPU 渲染，无第三方依赖），提取自 **LuxumbraCilent 3.0** 的 ClickGUI 子系统并重构为独立框架。
 
@@ -19,6 +19,7 @@
 `SetGuiStyleMode` 一键切换与演示程序内**实时更新**。滑条拖动连续平滑并显示两位
 「假高精度」小数（实际值仍按 `step` 量化）；Select 下拉选项超过 10 项自动多列网格；
 修复搜索光标与文字位置不一致；移除侧栏左下角 GPU 状态提示。
+3.4.1 修复关闭 GUI 后因动画 / 背景绘制时序与 GPU 脏区域读回行偏移导致的残影残留。
 
 ## 特性
 

@@ -121,6 +121,9 @@ inline unsigned char lerpU8(unsigned char a, unsigned char b, float t) { int v =
 		std::chrono::steady_clock::now() - s_t0).count();
 }
 
+[[nodiscard]] inline bool rectIsEmpty(const c_rect& r) {
+	return r.r < r.l || r.b < r.t || (r.l == 0 && r.t == 0 && r.r == 0 && r.b == 0);
+}
 [[nodiscard]] inline bool inClip(int x, int y) { return ctx().clipRect.contains(x, y); }
 
 [[nodiscard]] inline std::string iconChar(Icon ic) {
