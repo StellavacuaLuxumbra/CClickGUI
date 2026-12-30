@@ -42,6 +42,66 @@ void enableDpiAwareness() {
 	return dpi / 96.0f;
 }
 
+// ---- 桌面遮罩窗口：位于主覆盖层下方，半透明黑色 LWA_ALPHA，点击穿透 ----
+void createBackdropWindow(GuiContext& c) {
+	if (c.backdropHwnd || !c.hwnd) return;
+	WNDCLASSEXW wc = {};
+	wc.cbSize = sizeof(wc);
+	wc.lpfnWndProc = DefWindowProcW;
+	wc.hInstance = GetModuleHandleW(nullptr);
+	wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
+	wc.lpszClassName = L"CClickGuiBackdrop";
+	RegisterClassExW(&wc);
+	RECT wr = {};
+	GetWindowRect(c.hwnd, &wr);
+	int bw = std::max(1, (int)(wr.right - wr.left));
+	int bh = std::max(1, (int)(wr.bottom - wr.top));
+	c.backdropHwnd = CreateWindowExW(
+		WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST,
+		L"CClickGuiBackdrop", L"", WS_POPUP, wr.left, wr.top, bw, bh,
+		nullptr, nullptr, wc.hInstance, nullptr);
+	if (c.backdropHwnd) {
+		c.backdropRect.set(wr.left, wr.top, bw, bh);
+		c.backdropAlpha = -1;
+		ShowWindow(c.backdropHwnd, SW_HIDE);
+	}
+}
+
+void updateBackdropWindow(GuiContext& c) {
+	if (!c.hwnd) return;
+	if (!c.backdropHwnd) createBackdropWindow(c);
+	if (!c.backdropHwnd) return;
+	float dim = std::clamp(c.appearance.backdropDim, 0.0f, 0.92f);
+	float ease = util::easeOutCubic(std::clamp(c.guiAnim, 0.0f, 1.0f));
+	int alpha = (int)(dim * ease * 255.0f + 0.5f);
+	if (alpha <= 0) {
+		if (c.backdropAlpha != 0) {
+			ShowWindow(c.backdropHwnd, SW_HIDE);
+			c.backdropAlpha = 0;
+		}
+		return;
+	}
+	RECT wr = {};
+	GetWindowRect(c.hwnd, &wr);
+	int ww = std::max(1, (int)(wr.right - wr.left));
+	int hh = std::max(1, (int)(wr.bottom - wr.top));
+	c_rect want(wr.left, wr.top, ww, hh);
+	bool needPlace = (want != c.backdropRect) || !IsWindowVisible(c.backdropHwnd);
+	if (needPlace) {
+		// 保持主覆盖层在遮罩之上，遮罩紧随其后
+		SetWindowPos(c.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+		SetWindowPos(c.backdropHwnd, c.hwnd, want.l, want.t, want.width(), want.height(),
+			SWP_NOACTIVATE | SWP_SHOWWINDOW);
+		c.backdropRect = want;
+		InvalidateRect(c.backdropHwnd, nullptr, TRUE);
+		UpdateWindow(c.backdropHwnd);
+	}
+	if (alpha != c.backdropAlpha) {
+		SetLayeredWindowAttributes(c.backdropHwnd, 0, (BYTE)alpha, LWA_ALPHA);
+		c.backdropAlpha = alpha;
+	}
+}
+
 } // anonymous namespace
 
 // ----------------------------------------------------------------------------
@@ -65,6 +125,9 @@ void updateLayered() {
 	// 必须在背景着色器之前更新 guiAnim，否则关闭动画最后一帧可能只画出背景却没有 GUI，
 	// 导致关闭后残留一层面板背景。renderAll() 不再重复推进动画。
 	anim::updateAnims();
+
+	// 桌面遮罩：随开合动画淡入淡出，独立分层窗口置于主覆盖层下方
+	updateBackdropWindow(c);
 
 	bool hasToasts = false;
 	{
@@ -208,6 +271,7 @@ bool ensureWindow() {
 
 	ShowWindow(c.hwnd, SW_SHOWNOACTIVATE);
 	SetWindowPos(c.hwnd, HWND_TOPMOST, workArea.left, workArea.top, w, h, SWP_SHOWWINDOW | SWP_NOACTIVATE);
+	createBackdropWindow(c);
 	return true;
 }
 
@@ -253,9 +317,16 @@ bool InitGui(int w, int h) {
 void ShutdownGui() {
 	detail::exitSearchMode();
 	detail::StopHotkeyThread();
-	auto& c = detail::ctx(); HWND hwnd = nullptr;
-	{ std::lock_guard<std::recursive_mutex> lock(c.mtx); hwnd = c.hwnd; c.hwnd = nullptr; c.init = false; c.preFb.clear(); }
+	auto& c = detail::ctx(); HWND hwnd = nullptr, backdrop = nullptr;
+	{
+		std::lock_guard<std::recursive_mutex> lock(c.mtx);
+		hwnd = c.hwnd; c.hwnd = nullptr;
+		backdrop = c.backdropHwnd; c.backdropHwnd = nullptr;
+		c.backdropAlpha = -1; c.backdropRect = c_rect(0, 0, 0, 0);
+		c.init = false; c.preFb.clear();
+	}
 	if (hwnd) DestroyWindow(hwnd);
+	if (backdrop) DestroyWindow(backdrop);
 	detail::rhi::shutdown();
 	detail::initialized() = false;
 }

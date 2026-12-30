@@ -59,11 +59,12 @@ static void applyAppearance(bool force = false) {
 	Setting* brightS = s_appearance.findSetting("背景亮度");
 	Setting* glowS = s_appearance.findSetting("鼠标聚光");
 	Setting* glassS = s_appearance.findSetting("玻璃浓度");
+	Setting* dimS = s_appearance.findSetting("桌面遮罩");
 	Setting* skinS = s_appearance.findSetting("主题风格");
 	Setting* modeS = s_appearance.findSetting("显示模式");
 	Setting* scaleS = s_appearance.findSetting("界面缩放");
 	Setting* layoutS = s_appearance.findSetting("界面布局");
-	if (!presetS || !bgS || !speedS || !brightS || !glowS || !glassS || !skinS || !modeS || !scaleS || !layoutS) return;
+	if (!presetS || !bgS || !speedS || !brightS || !glowS || !glassS || !dimS || !skinS || !modeS || !scaleS || !layoutS) return;
 
 	std::string layout = layoutS->asString();
 	std::string preset = presetS->asString();
@@ -74,12 +75,13 @@ static void applyAppearance(bool force = false) {
 	float bright = brightS->asFloat();
 	float glow = glowS->asFloat();
 	float glass = glassS->asFloat();
+	float dim = dimS->asFloat();
 	float scale = scaleS->asFloat();
 
 	struct Cache {
 		std::string preset, skin, mode, layout;
 		bool bg = true, valid = false;
-		float speed = 1.0f, bright = 1.0f, glow = 1.0f, glass = 0.5f, scale = 1.0f;
+		float speed = 1.0f, bright = 1.0f, glow = 1.0f, glass = 0.5f, dim = -1.0f, scale = 1.0f;
 	};
 	static Cache last;
 
@@ -97,12 +99,14 @@ static void applyAppearance(bool force = false) {
 		std::fabs(speed - last.speed) > 0.001f ||
 		std::fabs(bright - last.bright) > 0.001f ||
 		std::fabs(glow - last.glow) > 0.001f ||
-		std::fabs(glass - last.glass) > 0.001f) {
+		std::fabs(glass - last.glass) > 0.001f ||
+		std::fabs(dim - last.dim) > 0.001f) {
 		AppearanceOptions o;
 		o.backgroundSpeed = speed;
 		o.backgroundBrightness = bright;
 		o.mouseGlow = glow;
 		o.glassOpacity = glass;
+		o.backdropDim = dim;
 		SetAppearanceOptions(o);
 	}
 
@@ -112,13 +116,13 @@ static void applyAppearance(bool force = false) {
 	float scaleChanged = !last.valid || force || std::fabs(scale - last.scale) > 0.001f;
 	if (skinChanged) {
 		SetGuiSkinPreset(skin.c_str());
-		size_t dot = skin.find('·');
+		size_t dot = skin.find("·");
 		std::string fam = (dot == std::string::npos) ? skin : skin.substr(0, dot);
 		if (modeS->asString() != fam) modeS->setString(fam);
 		mode = fam;
 	} else if (modeChanged) {
 		// 切换显示模式时保留当前配色：显示模式 + '·' + 配色名
-		size_t dot = skin.find('·');
+		size_t dot = skin.find("·");
 		std::string colorway = (dot == std::string::npos) ? "紫罗兰" : skin.substr(dot);
 		std::string target = mode + colorway;
 		if (!SetGuiSkinPreset(target.c_str())) {
@@ -146,6 +150,7 @@ static void applyAppearance(bool force = false) {
 	last.bright = bright;
 	last.glow = glow;
 	last.glass = glass;
+	last.dim = dim;
 	last.scale = scale;
 	last.valid = true;
 }
@@ -177,6 +182,7 @@ int main(int argc, char** argv) {
 	s_appearance.addSetting(Setting::Float("背景亮度", "背景亮度倍率", 1.0f, 0.4f, 1.6f, 0.1f));
 	s_appearance.addSetting(Setting::Float("鼠标聚光", "背景跟随鼠标的柔光", 1.0f, 0.0f, 1.0f, 0.1f));
 	s_appearance.addSetting(Setting::Float("玻璃浓度", "面板暗色玻璃遮罩", 0.5f, 0.0f, 1.0f, 0.05f));
+	s_appearance.addSetting(Setting::Float("桌面遮罩", "打开 GUI 时桌面暗化遮罩浓度（0=全透明）", 0.45f, 0.0f, 0.9f, 0.05f));
 	{
 		// 显示模式：6 种结构完全不同的界面风格（流光 / 霓虹 / 霜白 / 丝绒 / 极简 / MC像素）
 		std::vector<std::string> modeNames = GetGuiStyleModeNames();

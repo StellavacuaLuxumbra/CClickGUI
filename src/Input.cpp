@@ -355,6 +355,7 @@ bool handleClick(int x, int y, int dir) {
 			updateLayered();
 			return true;
 		case GuiContext::Hit::NoopHit:
+		case GuiContext::Hit::DragCategory:
 			return true;
 		case GuiContext::Hit::DragPanel:
 			c.draggingPanel = true; c.dragStartX = x; c.dragStartY = y; SetCapture(c.hwnd);
@@ -452,6 +453,59 @@ bool isInteractive(int x, int y) {
 }
 
 // ----------------------------------------------------------------------------
+// 分类拖动排序（侧栏分类项 / 竖条模式列头）
+// ----------------------------------------------------------------------------
+static void beginCategoryDrag(GuiContext& c, int catIndex, bool columns, int x, int y) {
+	auto cats = Registry::instance().categories();
+	if (catIndex < 0 || catIndex >= (int)cats.size()) return;
+	c.draggingCategory = true;
+	c.catDragColumns = columns;
+	c.catDragCurrent = catIndex;
+	c.catDragStartX = x;
+	c.catDragStartY = y;
+	SetCapture(c.hwnd);
+}
+
+static void updateCategoryDrag(GuiContext& c, int x, int y) {
+	if (!c.draggingCategory) return;
+	auto cats = Registry::instance().categories();
+	if (cats.empty()) return;
+	c.catDragCurrent = std::clamp(c.catDragCurrent, 0, (int)cats.size() - 1);
+	std::string draggedName = cats[c.catDragCurrent];
+	std::string selName = (c.selCat >= 0 && c.selCat < (int)cats.size()) ? cats[c.selCat] : draggedName;
+	int target = c.catDragCurrent;
+	if (c.catDragColumns) {
+		ColumnsLayout L = computeColumnsLayout();
+		int best = INT_MAX;
+		for (const auto& col : L.columns) {
+			if (col.catIndex < 0 || col.catIndex >= (int)cats.size()) continue;
+			if (col.rect.contains(x, y)) { target = col.catIndex; break; }
+			int cx = (col.rect.l + col.rect.r) / 2;
+			int d = std::abs(x - cx);
+			if (d < best) { best = d; target = col.catIndex; }
+		}
+	} else {
+		GuiLayout L = computeLayout();
+		int stride = L.navItemH + L.navGap;
+		if (stride > 0) {
+			int rel = y - L.navTop + c.catScrollY;
+			target = rel < 0 ? 0 : rel / stride;
+			target = std::clamp(target, 0, (int)cats.size() - 1);
+		}
+	}
+	if (target == c.catDragCurrent) return;
+	Registry::instance().moveCategory(c.catDragCurrent, target);
+	auto nc = Registry::instance().categories();
+	c.catDragCurrent = target;
+	for (int i = 0; i < (int)nc.size(); ++i) {
+		if (nc[i] == selName) { c.selCat = i; break; }
+	}
+	c.prevSelCat = c.selCat;
+	c.catSwitchT = 1.0f;
+	c.colScrollY.assign(nc.size(), 0);
+}
+
+// ----------------------------------------------------------------------------
 // 覆盖层窗口过程
 // ----------------------------------------------------------------------------
 LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -467,7 +521,21 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 			if (c.searchBoxRect.contains(pt.x, pt.y)) return MA_ACTIVATE;
 			return MA_NOACTIVATE;
 		}
-		case WM_LBUTTONDOWN: handleClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp), 1); updateLayered(); return 0;
+		case WM_LBUTTONDOWN: {
+			int x = GET_X_LPARAM(lp), y = GET_Y_LPARAM(lp);
+			// 命中最上层命中区后决定是否开始分类拖动（侧栏分类项 / 竖条列头）
+			for (auto it = c.hits.rbegin(); it != c.hits.rend(); ++it) {
+				if (!it->rect.contains(x, y)) continue;
+				if (it->type == GuiContext::Hit::SelectCat)
+					beginCategoryDrag(c, it->dir, false, x, y);
+				else if (it->type == GuiContext::Hit::DragCategory)
+					beginCategoryDrag(c, it->dir, true, x, y);
+				break;
+			}
+			handleClick(x, y, 1);
+			updateLayered();
+			return 0;
+		}
 		case WM_RBUTTONDOWN: handleClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp), -1); updateLayered(); return 0;
 		case WM_LBUTTONDBLCLK: {
 			int x = GET_X_LPARAM(lp), y = GET_Y_LPARAM(lp);
@@ -483,9 +551,14 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 		}
 		case WM_MOUSEMOVE: {
 			int x = GET_X_LPARAM(lp), y = GET_Y_LPARAM(lp);
-			if (c.draggingPanel) {
+			if (c.draggingCategory) {
+				updateCategoryDrag(c, x, y);
+				updateLayered();
+			} else if (c.draggingPanel) {
 				c.panelOffsetX += x - c.dragStartX;
 				c.panelOffsetY += y - c.dragStartY;
+				c.panelOffsetX = std::clamp(c.panelOffsetX, -c.w * 2, c.w * 2);
+				c.panelOffsetY = std::clamp(c.panelOffsetY, -c.h * 2, c.h * 2);
 				c.dragStartX = x;
 				c.dragStartY = y;
 				updateLayered();
@@ -522,15 +595,18 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 		}
 		case WM_LBUTTONUP:
 		case WM_RBUTTONUP:
+			if (c.draggingCategory) c.draggingCategory = false;
 			if (c.draggingScrollBar) c.draggingScrollBar = false;
 			if (c.draggingCatScrollBar) c.draggingCatScrollBar = false;
 			if (c.draggingColScrollBar) c.draggingColScrollBar = false;
 			if (c.sliderDrag.active) c.sliderDrag.active = false;
 			c.draggingPanel = false;
 			ReleaseCapture();
+			updateLayered();
 			return 0;
 		case WM_CAPTURECHANGED:
 			if (lp != (LPARAM)hwnd) {
+				c.draggingCategory = false;
 				c.draggingPanel = false;
 				c.draggingScrollBar = false;
 				c.draggingCatScrollBar = false;
@@ -540,6 +616,13 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 			return 0;
 		case WM_MOUSEWHEEL: {
 			int delta = GET_WHEEL_DELTA_WPARAM(wp);
+			// Shift + 滚轮：左右移动界面（竖条 / 面板模式通用）
+			if (GET_KEYSTATE_WPARAM(wp) & MK_SHIFT) {
+				int step = (int)(48.0f * std::max(0.6f, c.systemScale));
+				c.panelOffsetX = std::clamp(c.panelOffsetX + (delta > 0 ? -step : step), -c.w * 2, c.w * 2);
+				updateLayered();
+				return 0;
+			}
 			if (c.guiMode == GuiMode::Columns) {
 				POINT pt = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
 				ScreenToClient(hwnd, &pt);
@@ -639,7 +722,24 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 				updateLayered();
 				return 0;
 			}
-			if (c.guiVisible) return 0;
+			// 方向键：上下左右移动界面（条目过多 / 列超屏时也可拖动空白处移动）
+			if (c.guiVisible) {
+				int step = (int)(24.0f * std::max(0.6f, c.systemScale));
+				bool moved = true;
+				switch (wp) {
+				case VK_LEFT: c.panelOffsetX -= step; break;
+				case VK_RIGHT: c.panelOffsetX += step; break;
+				case VK_UP: c.panelOffsetY -= step; break;
+				case VK_DOWN: c.panelOffsetY += step; break;
+				default: moved = false; break;
+				}
+				if (moved) {
+					c.panelOffsetX = std::clamp(c.panelOffsetX, -c.w * 2, c.w * 2);
+					c.panelOffsetY = std::clamp(c.panelOffsetY, -c.h * 2, c.h * 2);
+					updateLayered();
+				}
+				return 0;
+			}
 			break;
 		case WM_CHAR:
 		case WM_SYSCHAR:

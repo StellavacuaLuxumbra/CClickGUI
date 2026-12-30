@@ -5,12 +5,12 @@
 //  版本
 // ============================================================================
 #define CGUI_VERSION_MAJOR 3
-#define CGUI_VERSION_MINOR 4
-#define CGUI_VERSION_PATCH 1
-#define CGUI_VERSION_STRING "3.4.1"
+#define CGUI_VERSION_MINOR 5
+#define CGUI_VERSION_PATCH 0
+#define CGUI_VERSION_STRING "3.5.0"
 
 // ============================================================================
-//  CClickGUI 3.4 「NOVA / Styles」— 现代化 C++20 ClickGUI 框架（Win32，GPU 渲染）
+//  CClickGUI 3.5 「NOVA / Canvas」— 现代化 C++20 ClickGUI 框架（Win32，GPU 渲染）
 //  提取自 LuxumbraCilent 3.0 的 ClickGUI 子系统并重构为独立框架。
 //
 //  架构：
@@ -353,17 +353,40 @@ public:
 		return nullptr;
 	}
 	[[nodiscard]] std::vector<std::string> categories() const {
-		std::vector<std::string> out;
+		std::vector<std::string> base;
 		for (auto f : features) {
 			if (!f->visibleInClickGui) continue;
-			if (std::find(out.begin(), out.end(), f->category) == out.end())
-				out.push_back(f->category);
+			if (std::find(base.begin(), base.end(), f->category) == base.end())
+				base.push_back(f->category);
 		}
+		if (preferredOrder.empty()) return base;
+		// 应用鼠标拖动后的自定义分类顺序；新注册的分类自动追加在末尾
+		std::vector<std::string> out;
+		for (const auto& name : preferredOrder)
+			if (std::find(base.begin(), base.end(), name) != base.end() &&
+				std::find(out.begin(), out.end(), name) == out.end())
+				out.push_back(name);
+		for (const auto& name : base)
+			if (std::find(out.begin(), out.end(), name) == out.end()) out.push_back(name);
 		return out;
 	}
+	// 调整分类顺序（面板侧栏 / 竖条列头拖动排序），索引基于当前 categories()
+	void moveCategory(int from, int to) {
+		auto cats = categories();
+		if (cats.empty()) return;
+		from = std::clamp(from, 0, (int)cats.size() - 1);
+		to = std::clamp(to, 0, (int)cats.size() - 1);
+		if (from == to) return;
+		std::string moved = cats[from];
+		cats.erase(cats.begin() + from);
+		cats.insert(cats.begin() + to, moved);
+		preferredOrder = cats;
+	}
+	void resetCategoryOrder() { preferredOrder.clear(); }
 	[[nodiscard]] const std::vector<Feature*>& allFeatures() const { return features; }
 private:
 	std::vector<Feature*> features;
+	std::vector<std::string> preferredOrder;
 };
 
 // ============================================================================
@@ -403,6 +426,7 @@ struct AppearanceOptions {
 	float backgroundSpeed = 1.0f;       // 背景动画速度倍率
 	float backgroundBrightness = 1.0f;  // 背景亮度倍率
 	float mouseGlow = 1.0f;             // 鼠标聚光强度 0..1
+	float backdropDim = 0.45f;          // 打开 GUI 时的桌面遮罩暗度 0..1（0 = 全透明）
 };
 
 CGUI_API void SetAppearanceOptions(const AppearanceOptions& options);

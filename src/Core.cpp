@@ -107,6 +107,7 @@ void SetAppearanceOptions(const AppearanceOptions& o) {
 	c.appearance.backgroundSpeed = std::clamp(o.backgroundSpeed, 0.0f, 3.0f);
 	c.appearance.backgroundBrightness = std::clamp(o.backgroundBrightness, 0.15f, 2.0f);
 	c.appearance.mouseGlow = std::clamp(o.mouseGlow, 0.0f, 2.0f);
+	c.appearance.backdropDim = std::clamp(o.backdropDim, 0.0f, 0.92f);
 }
 AppearanceOptions GetAppearanceOptions() { return detail::ctx().appearance; }
 void SetGuiMode(GuiMode mode) {

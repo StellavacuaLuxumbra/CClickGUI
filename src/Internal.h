@@ -38,6 +38,9 @@ struct GuiContext {
 	GuiMode guiMode = GuiMode::Panel;    // 面板 / 竖条多列
 	std::vector<int> colScrollY;         // 竖条模式下每个分类列的独立滚动偏移
 	HWND hwnd;
+	HWND backdropHwnd = nullptr;         // 桌面遮罩窗口（位于主覆盖层下方，半透明暗化桌面）
+	int backdropAlpha = -1;              // 当前遮罩透明度（0..255，-1 = 尚未应用）
+	c_rect backdropRect;                 // 遮罩窗口当前矩形
 
 	std::vector<unsigned int> preFb;     // 预乘 Alpha 帧缓冲（GPU 读回，UpdateLayeredWindow 呈现）
 
@@ -63,7 +66,8 @@ struct GuiContext {
 			CloseGui, CloseToast, SelectCat, CaptureShortcut,
 			DragPanel, PickColor, RestartFeat, PageSelect,
 			SearchBoxClick, ClearSearch, ScrollBar, SelectDropdown, SelectOption, DragSlider,
-			FilterModules, ToggleGuiMode, ColumnScrollBar, CancelHotkeyCapture, NoopHit
+			FilterModules, ToggleGuiMode, ColumnScrollBar, CancelHotkeyCapture, NoopHit,
+			DragCategory
 		} type;
 		c_rect rect;
 		c_rect track;                    // DragSlider：精确滑轨（渲染时写入）
@@ -82,9 +86,15 @@ struct GuiContext {
 	struct EditRequest { Feature* feat; Setting* set; bool pending; bool isColor; };
 	EditRequest editReq;
 
-	// ---- 面板拖拽 ----
+	// ---- 面板拖拽（面板 / 竖条模式通用，用于条目过多时上下左右移动界面）----
 	bool draggingPanel;
 	int dragStartX, dragStartY, panelOffsetX, panelOffsetY;
+
+	// ---- 分类拖动排序（侧栏分类项 / 竖条模式列头）----
+	bool draggingCategory = false;
+	bool catDragColumns = false;
+	int catDragCurrent = -1;
+	int catDragStartX = 0, catDragStartY = 0;
 
 	// ---- 滚动条拖拽 ----
 	bool draggingScrollBar;

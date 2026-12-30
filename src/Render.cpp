@@ -1640,6 +1640,32 @@ static void renderColumnsTopBar(const ColumnsLayout& L, const ThemeColor& tc, fl
 	}
 }
 
+// 分类拖动时的浮动标签（侧栏分类 / 竖条列头通用）
+static void drawCategoryDragGhost(float s, float ease) {
+	GuiContext& c = ctx();
+	if (!c.draggingCategory) return;
+	auto cats = Registry::instance().categories();
+	if (c.catDragCurrent < 0 || c.catDragCurrent >= (int)cats.size()) return;
+	const std::string& name = cats[c.catDragCurrent];
+	unsigned int accent = c.style.guiAccent;
+	int w = std::max(P(s, 120), (int)name.size() * P(s, 10) + P(s, 44));
+	int h = P(s, 34);
+	int x = std::clamp(c.mouseX - w / 2, P(s, 8), std::max(P(s, 8), c.w - w - P(s, 8)));
+	int y = std::clamp(c.mouseY - h / 2, P(s, 8), std::max(P(s, 8), c.h - h - P(s, 8)));
+	c_rect g(x, y, w, h);
+	c_rect saved = c.clipRect;
+	c.clipRect.set(0, 0, c.w - 1, c.h - 1);
+	drawSoftShadow(g, R(s, 10), P(s, 12), fade(CG_ARGB(130, 0, 0, 0), ease));
+	drawRoundRectGradient(g, R(s, 10),
+		fade(rgbaLerp(accent, CG_RGB(255, 255, 255), 0.16f), ease),
+		fade(skinAccent2(accent, c.style), ease), true);
+	strokeRoundRect(g, R(s, 10), 1.4f, fade(CG_ARGB(120, 255, 255, 255), ease));
+	drawText(g, name, fade(onAccentText(accent), ease), ALIGN_HCENTER | ALIGN_VCENTER,
+		std::max(8, P(s, 10.5f)), 700);
+	unionRect(c.contentRect, inflateRect(g, P(s, 20)));
+	c.clipRect = saved;
+}
+
 void renderClickGuiColumns() {
 	GuiContext& c = ctx();
 	ColumnsLayout L = computeColumnsLayout();
@@ -1648,6 +1674,9 @@ void renderClickGuiColumns() {
 	float s = L.s;
 	c_rect savedClip = c.clipRect;
 	c.clipRect.set(0, 0, c.w - 1, c.h - 1);
+
+	// 空白区域 / 桌面遮罩区域可拖动整个界面（上下左右移动）
+	addHit(GuiContext::Hit::DragPanel, c_rect(0, 0, c.w - 1, c.h - 1));
 
 	ThemeColor tc = getTheme(Theme::Purple, 255);
 	tc.text = fade(tc.text, ease);
@@ -1670,7 +1699,7 @@ void renderClickGuiColumns() {
 	}
 
 	renderColumnsTopBar(L, tc, ease, s, bgActive, glass, baseCount, baseActive);
-	unionRect(c.contentRect, inflateRect(L.topBar, P(s, 14)));
+	unionRect(c.contentRect, inflateRect(L.topBar, P(s, 28)));
 
 	if (L.columns.empty()) {
 		bool onlyActive = (c.moduleFilter == 1);
@@ -1713,7 +1742,7 @@ void renderClickGuiColumns() {
 			title, fade(uiText(), ease), ALIGN_LEFT | ALIGN_VCENTER, std::max(9, P(s, 12)), 600);
 		drawText(c_rect(orbRc.r + P(s, 14), card.t + P(s, 50), cw - orb - P(s, 52), P(s, 22)),
 			sub, fade(uiSub(), ease), ALIGN_LEFT | ALIGN_VCENTER, std::max(7, P(s, 9)));
-		unionRect(c.contentRect, inflateRect(card, P(s, 14)));
+		unionRect(c.contentRect, inflateRect(card, P(s, 30)));
 		c.clipRect = savedClip;
 		return;
 	}
@@ -1772,8 +1801,9 @@ void renderClickGuiColumns() {
 				std::max(0, col.rect.width() - colRad * 2), 1), fade(CG_ARGB(32, 255, 255, 255), ease));
 		}
 
-		// 表头
+		// 表头（可按住拖动重新排序分类）
 		c_rect hd = col.header;
+		addHit(GuiContext::Hit::DragCategory, hd, nullptr, nullptr, col.catIndex);
 		int dot = P(s, 7);
 		c_rect dotRc(hd.l + P(s, 14), hd.t + P(s, 16), dot, dot);
 		drawRoundRect(inflateRect(dotRc, P(s, 2)), (dot + P(s, 4)) / 2, fade(rgbaScaleAlpha(catCol, 0.20f), ease));
@@ -1842,10 +1872,11 @@ void renderClickGuiColumns() {
 			drawRoundRectGradient(bar, skinIsPixel() ? 0 : barW / 2, fade(accent, ease * 0.9f), fade(accent2, ease * 0.9f), true);
 			addHit(GuiContext::Hit::ColumnScrollBar, bar, nullptr, nullptr, col.catIndex);
 		}
-		unionRect(c.contentRect, inflateRect(col.rect, P(s, 20)));
+		unionRect(c.contentRect, inflateRect(col.rect, P(s, 32)));
 	}
 	c.clipRect = savedClip;
 	c.clipRect.set(0, 0, c.w - 1, c.h - 1);
+	drawCategoryDragGhost(s, ease);
 }
 
 // ----------------------------------------------------------------------------
@@ -1921,7 +1952,7 @@ void renderToast() {
 		}
 
 		if (e > 0.5f && ctEase > 0.3f) addHit(GuiContext::Hit::CloseToast, t.rect, nullptr, nullptr, 1, t.id);
-		unionRect(c.contentRect, inflateRect(t.rect, 10));
+		unionRect(c.contentRect, inflateRect(t.rect, (int)(28 * scale) + 2));
 	}
 }
 
@@ -1941,6 +1972,9 @@ void renderClickGui() {
 	c_rect panel = L.panel;
 	c_rect savedClip = c.clipRect;
 	c.clipRect.set(0, 0, c.w - 1, c.h - 1);
+
+	// 低优先级全屏拖拽命中：面板空白处 / 遮罩区域拖动可上下左右移动界面
+	addHit(GuiContext::Hit::DragPanel, c_rect(0, 0, c.w - 1, c.h - 1));
 
 	ThemeColor tc = getTheme(Theme::Purple, 255);
 	tc.text = fade(tc.text, ease);
@@ -2479,7 +2513,7 @@ void renderClickGui() {
 		std::string hint = c.hoveredDesc;
 		if (hint.empty()) {
 			if (!query.empty()) hint = "输入关键词筛选 · ESC 退出搜索";
-			else hint = "左键点击模块开关 · 点击右侧箭头展开设置";
+			else hint = "左键开关 · 拖动空白处 / 方向键移动界面 · 拖动分类排序";
 		}
 		drawText(c_rect(L.main.l + P(s, 26), L.footerY + 1,
 			std::max(P(s, 80), L.main.width() - P(s, 52) - engineW), L.panel.b - L.footerY - 1),
@@ -2491,7 +2525,8 @@ void renderClickGui() {
 			std::max(5, P(s, 6.5f)), 700);
 	}
 
-	unionRect(c.contentRect, inflateRect(panel, P(s, 30)));
+	drawCategoryDragGhost(s, ease);
+	unionRect(c.contentRect, inflateRect(panel, P(s, 44)));
 	c.clipRect = savedClip;
 	c.clipRect.set(0, 0, c.w - 1, c.h - 1);
 }
@@ -2584,7 +2619,7 @@ void renderSelectDropdownOverlay() {
 		strokeRoundRect(panelRect, dRad, dm == GuiStyleMode::Velvet ? 1.8f : 1.0f,
 			rgbaScaleAlpha(tc.accent, dm == GuiStyleMode::Velvet ? 0.5f : 0.35f));
 	}
-	unionRect(c.contentRect, inflateRect(panelRect, 10));
+	unionRect(c.contentRect, inflateRect(panelRect, P(s, 26)));
 
 	int selIdx = st->selectIndex();
 	for (int i = 0; i < n; ++i) {
@@ -2742,7 +2777,7 @@ void renderHotkeyCaptureOverlay() {
 		std::max(8, P(s, 10.5f)), 600);
 	addHit(GuiContext::Hit::CancelHotkeyCapture, cancelBtn);
 
-	unionRect(c.contentRect, inflateRect(panel, P(s, 20)));
+	unionRect(c.contentRect, inflateRect(panel, P(s, 40)));
 	c.clipRect = savedClip;
 }
 
@@ -2795,11 +2830,16 @@ ColumnsLayout computeColumnsLayout() {
 	L.s = s;
 	L.openEase = ease;
 
+	// 界面整体位移（拖拽空白处 / 方向键；条目过多时可上下左右移动界面）
+	int panX = (int)std::lround((float)c.panelOffsetX * pop);
+	int panY = (int)std::lround((float)c.panelOffsetY * pop);
+
 	// 顶栏
-	int barH = P(s, 46), barY = P(s, 26);
+	int barH = P(s, 46);
 	int barW = std::min(c.w - P(s, 80), P(s, 660));
 	if (barW < P(s, 360)) barW = std::max(P(s, 240), c.w - P(s, 40));
-	int barX = (c.w - barW) / 2;
+	int barX = std::clamp((c.w - barW) / 2 + panX, -barW + P(s, 80), c.w - P(s, 80));
+	int barY = std::clamp(P(s, 26) + panY, -barH + P(s, 40), c.h - P(s, 40));
 	L.topBar.set(barX, barY, barW, barH);
 	L.brand.set(barX + P(s, 10), barY, P(s, 118), barH);
 
@@ -2836,24 +2876,37 @@ ColumnsLayout computeColumnsLayout() {
 	if (c.colScrollY.size() > cats.size()) c.colScrollY.resize(cats.size());
 	if (vis.empty()) return L;
 
-	int topY = L.topBar.b + 1 + P(s, 14);
 	int colW = P(s, 236), gap = P(s, 12);
 	int availW = std::max(P(s, 300), c.w - P(s, 64));
 	int n = (int)vis.size();
 	if (n * colW + (n - 1) * gap > availW)
 		colW = std::max(P(s, 150), (availW - (n - 1) * gap) / n);
 	int totalW = n * colW + (n - 1) * gap;
-	int startX = (c.w - totalW) / 2;
-	int maxColH = c.h - topY - P(s, 36);
+	int startX = (c.w - totalW) / 2 + panX;
+	startX = std::clamp(startX, -totalW + P(s, 80), c.w - P(s, 80));
+	int maxColH = c.h - P(s, 26) - P(s, 46) - P(s, 14) - P(s, 36);
 	maxColH = std::min(maxColH, P(s, 720));
 	if (maxColH < P(s, 200)) maxColH = P(s, 200);
 	int headerH = P(s, 48);
-
-	int x = startX;
+	std::vector<int> colHeights, colContentH;
+	colHeights.reserve(vis.size());
+	colContentH.reserve(vis.size());
+	int maxH = 0;
 	for (int ci : vis) {
 		int contentH = render::measureColumnContent(cats[ci], colW, s, query);
 		int wanted = headerH + contentH + P(s, 10);
 		int h = std::min(std::max(wanted, headerH + P(s, 36)), maxColH);
+		colHeights.push_back(h);
+		colContentH.push_back(contentH);
+		maxH = std::max(maxH, h);
+	}
+	int topY = P(s, 26) + barH + 1 + P(s, 14) + panY;
+	topY = std::clamp(topY, -maxH + P(s, 80), c.h - P(s, 80));
+
+	int x = startX;
+	for (size_t k = 0; k < vis.size(); ++k) {
+		int ci = vis[k];
+		int h = colHeights[k];
 		ColumnLayout col;
 		col.catIndex = ci;
 		col.rect.set(x, topY, colW, h);
@@ -2861,8 +2914,8 @@ ColumnsLayout computeColumnsLayout() {
 		int viewY = topY + headerH;
 		int viewH = std::max(P(s, 20), h - headerH - P(s, 6));
 		col.viewport.set(x + P(s, 8), viewY, colW - P(s, 16), viewH);
-		col.totalH = contentH;
-		col.maxScroll = std::max(0, contentH - viewH);
+		col.totalH = colContentH[k];
+		col.maxScroll = std::max(0, col.totalH - viewH);
 		col.scrollY = std::clamp(c.colScrollY[ci], 0, col.maxScroll);
 		c.colScrollY[ci] = col.scrollY;
 		L.columns.push_back(col);
