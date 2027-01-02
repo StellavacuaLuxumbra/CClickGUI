@@ -62,9 +62,38 @@ static void applyAppearance(bool force = false) {
 	Setting* dimS = s_appearance.findSetting("桌面遮罩");
 	Setting* skinS = s_appearance.findSetting("主题风格");
 	Setting* modeS = s_appearance.findSetting("显示模式");
+	Setting* unlockS = s_appearance.findSetting("开放全部主题");
 	Setting* scaleS = s_appearance.findSetting("界面缩放");
 	Setting* layoutS = s_appearance.findSetting("界面布局");
-	if (!presetS || !bgS || !speedS || !brightS || !glowS || !glassS || !dimS || !skinS || !modeS || !scaleS || !layoutS) return;
+	if (!presetS || !bgS || !speedS || !brightS || !glowS || !glassS || !dimS || !skinS || !modeS || !unlockS || !scaleS || !layoutS) return;
+
+	struct Cache {
+		std::string preset, skin, mode, layout;
+		bool bg = true, unlock = false, valid = false;
+		float speed = 1.0f, bright = 1.0f, glow = 1.0f, glass = 0.5f, dim = -1.0f, scale = 1.0f;
+	};
+	static Cache last;
+
+	// 默认仅开放「流光·紫罗兰」，手动开启「开放全部主题」后才解锁全部 60 套
+	bool unlockAll = unlockS->asBool();
+	if (!last.valid || force || unlockAll != last.unlock) {
+		EnableAllGuiSkinPresets(unlockAll);
+		std::vector<std::string> enabledSkins = GetGuiSkinPresetNames();
+		std::vector<std::string> enabledModes;
+		for (const auto& n : enabledSkins) {
+			size_t dot = n.find("·");
+			std::string fam = (dot == std::string::npos) ? n : n.substr(0, dot);
+			if (std::find(enabledModes.begin(), enabledModes.end(), fam) == enabledModes.end())
+				enabledModes.push_back(fam);
+		}
+		if (!enabledSkins.empty()) skinS->options = enabledSkins;
+		if (!enabledModes.empty()) modeS->options = enabledModes;
+		if (std::find(enabledModes.begin(), enabledModes.end(), modeS->asString()) == enabledModes.end() && !enabledModes.empty())
+			modeS->setString(enabledModes[0]);
+		if (std::find(enabledSkins.begin(), enabledSkins.end(), skinS->asString()) == enabledSkins.end())
+			skinS->setString(enabledSkins.empty() ? "流光·紫罗兰" : enabledSkins[0]);
+		last.unlock = unlockAll;
+	}
 
 	std::string layout = layoutS->asString();
 	std::string preset = presetS->asString();
@@ -77,13 +106,6 @@ static void applyAppearance(bool force = false) {
 	float glass = glassS->asFloat();
 	float dim = dimS->asFloat();
 	float scale = scaleS->asFloat();
-
-	struct Cache {
-		std::string preset, skin, mode, layout;
-		bool bg = true, valid = false;
-		float speed = 1.0f, bright = 1.0f, glow = 1.0f, glass = 0.5f, dim = -1.0f, scale = 1.0f;
-	};
-	static Cache last;
 
 	if (!last.valid || force || layout != last.layout) {
 		SetGuiMode(layout == "竖条 Columns" ? GuiMode::Columns : GuiMode::Panel);
@@ -115,7 +137,12 @@ static void applyAppearance(bool force = false) {
 	bool modeChanged = !last.valid || force || mode != last.mode;
 	float scaleChanged = !last.valid || force || std::fabs(scale - last.scale) > 0.001f;
 	if (skinChanged) {
-		SetGuiSkinPreset(skin.c_str());
+		if (!SetGuiSkinPreset(skin.c_str())) {
+			// 若目标主题未开启则回退默认主题
+			skin = "流光·紫罗兰";
+			SetGuiSkinPreset(skin.c_str());
+			if (skinS->asString() != skin) skinS->setString(skin);
+		}
 		size_t dot = skin.find("·");
 		std::string fam = (dot == std::string::npos) ? skin : skin.substr(0, dot);
 		if (modeS->asString() != fam) modeS->setString(fam);
@@ -126,8 +153,8 @@ static void applyAppearance(bool force = false) {
 		std::string colorway = (dot == std::string::npos) ? "紫罗兰" : skin.substr(dot);
 		std::string target = mode + colorway;
 		if (!SetGuiSkinPreset(target.c_str())) {
-			std::vector<std::string> all = GetGuiSkinPresetNames();
-			for (const auto& n : all) {
+			std::vector<std::string> enabled = GetGuiSkinPresetNames();
+			for (const auto& n : enabled) {
 				if (n.rfind(mode + "·", 0) == 0) { target = n; SetGuiSkinPreset(target.c_str()); break; }
 			}
 		}
@@ -184,27 +211,20 @@ int main(int argc, char** argv) {
 	s_appearance.addSetting(Setting::Float("玻璃浓度", "面板暗色玻璃遮罩", 0.5f, 0.0f, 1.0f, 0.05f));
 	s_appearance.addSetting(Setting::Float("桌面遮罩", "打开 GUI 时桌面暗化遮罩浓度（0=全透明）", 0.45f, 0.0f, 0.9f, 0.05f));
 	{
-		// 显示模式：6 种结构完全不同的界面风格（流光 / 霓虹 / 霜白 / 丝绒 / 极简 / MC像素）
-		std::vector<std::string> modeNames = GetGuiStyleModeNames();
-		Setting mode = Setting::Select("显示模式", "流光 / 霓虹 / 霜白 / 丝绒 / 极简 / MC像素 · 实时生效", "流光", {});
-		mode.options = modeNames;
-		if (!mode.options.empty()) {
-			mode.value = mode.options[0];
-			mode.defaultValue = mode.options[0];
-		}
+		// 显示模式：默认仅开放流光；开启「开放全部主题」后解锁全部 6 种
+		Setting mode = Setting::Select("显示模式", "流光 / 霓虹 / 霜白 / 丝绒 / 极简 / MC像素（需开启全部主题）", "流光", { "流光" });
+		mode.value = "流光";
+		mode.defaultValue = "流光";
 		s_appearance.addSetting(mode);
 	}
 	{
-		// 60 套皮肤 / 配色（6 显示模式 × 10 配色），选中后下一帧实时生效
-		std::vector<std::string> skinNames = GetGuiSkinPresetNames();
-		Setting skin = Setting::Select("主题风格", "60 套显示模式×配色组合 · 实时生效", "流光·紫罗兰", {});
-		skin.options = skinNames;
-		if (!skin.options.empty()) {
-			skin.value = skin.options[0];
-			skin.defaultValue = skin.options[0];
-		}
+		// 默认仅开放「流光·紫罗兰」；开启「开放全部主题」后解锁全部 60 套
+		Setting skin = Setting::Select("主题风格", "默认仅开放流光·紫罗兰；开启「开放全部主题」解锁 60 套", "流光·紫罗兰", { "流光·紫罗兰" });
+		skin.value = "流光·紫罗兰";
+		skin.defaultValue = "流光·紫罗兰";
 		s_appearance.addSetting(skin);
 	}
+	s_appearance.addSetting(Setting::Bool("开放全部主题", "手动开启：解锁全部 6 种显示模式 × 10 套配色（60 套）", false));
 	s_appearance.addSetting(Setting::Float("界面缩放", "NOVA 面板整体缩放", 1.0f, 0.85f, 1.25f, 0.05f));
 	s_appearance.addSetting(Setting::Select("界面布局", "NOVA 面板 / 彗星式竖条多列", "NOVA 面板", { "NOVA 面板", "竖条 Columns" }));
 	s_appearance.expanded = true;

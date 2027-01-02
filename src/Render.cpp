@@ -1640,7 +1640,7 @@ static void renderColumnsTopBar(const ColumnsLayout& L, const ThemeColor& tc, fl
 	}
 }
 
-// 分类拖动时的浮动标签（侧栏分类 / 竖条列头通用）
+// 单个分类拖动时的浮动标签（侧栏分类 / 竖条列头通用）
 static void drawCategoryDragGhost(float s, float ease) {
 	GuiContext& c = ctx();
 	if (!c.draggingCategory) return;
@@ -1801,7 +1801,7 @@ void renderClickGuiColumns() {
 				std::max(0, col.rect.width() - colRad * 2), 1), fade(CG_ARGB(32, 255, 255, 255), ease));
 		}
 
-		// 表头（可按住拖动重新排序分类）
+		// 表头（按住单个列头可拖到任意列位置）
 		c_rect hd = col.header;
 		addHit(GuiContext::Hit::DragCategory, hd, nullptr, nullptr, col.catIndex);
 		int dot = P(s, 7);
@@ -2513,7 +2513,7 @@ void renderClickGui() {
 		std::string hint = c.hoveredDesc;
 		if (hint.empty()) {
 			if (!query.empty()) hint = "输入关键词筛选 · ESC 退出搜索";
-			else hint = "左键开关 · 拖动空白处 / 方向键移动界面 · 拖动分类排序";
+			else hint = "左键开关 · 空白处拖动 / 方向键移动整体 · 拖动列头任意放置分类";
 		}
 		drawText(c_rect(L.main.l + P(s, 26), L.footerY + 1,
 			std::max(P(s, 80), L.main.width() - P(s, 52) - engineW), L.panel.b - L.footerY - 1),
@@ -2830,16 +2830,12 @@ ColumnsLayout computeColumnsLayout() {
 	L.s = s;
 	L.openEase = ease;
 
-	// 界面整体位移（拖拽空白处 / 方向键；条目过多时可上下左右移动界面）
-	int panX = (int)std::lround((float)c.panelOffsetX * pop);
-	int panY = (int)std::lround((float)c.panelOffsetY * pop);
-
-	// 顶栏
+	// 顶栏（先按未平移的基础位置布局）
 	int barH = P(s, 46);
 	int barW = std::min(c.w - P(s, 80), P(s, 660));
 	if (barW < P(s, 360)) barW = std::max(P(s, 240), c.w - P(s, 40));
-	int barX = std::clamp((c.w - barW) / 2 + panX, -barW + P(s, 80), c.w - P(s, 80));
-	int barY = std::clamp(P(s, 26) + panY, -barH + P(s, 40), c.h - P(s, 40));
+	int barX = (c.w - barW) / 2;
+	int barY = P(s, 26);
 	L.topBar.set(barX, barY, barW, barH);
 	L.brand.set(barX + P(s, 10), barY, P(s, 118), barH);
 
@@ -2882,8 +2878,7 @@ ColumnsLayout computeColumnsLayout() {
 	if (n * colW + (n - 1) * gap > availW)
 		colW = std::max(P(s, 150), (availW - (n - 1) * gap) / n);
 	int totalW = n * colW + (n - 1) * gap;
-	int startX = (c.w - totalW) / 2 + panX;
-	startX = std::clamp(startX, -totalW + P(s, 80), c.w - P(s, 80));
+	int startX = (c.w - totalW) / 2;
 	int maxColH = c.h - P(s, 26) - P(s, 46) - P(s, 14) - P(s, 36);
 	maxColH = std::min(maxColH, P(s, 720));
 	if (maxColH < P(s, 200)) maxColH = P(s, 200);
@@ -2891,17 +2886,14 @@ ColumnsLayout computeColumnsLayout() {
 	std::vector<int> colHeights, colContentH;
 	colHeights.reserve(vis.size());
 	colContentH.reserve(vis.size());
-	int maxH = 0;
 	for (int ci : vis) {
 		int contentH = render::measureColumnContent(cats[ci], colW, s, query);
 		int wanted = headerH + contentH + P(s, 10);
 		int h = std::min(std::max(wanted, headerH + P(s, 36)), maxColH);
 		colHeights.push_back(h);
 		colContentH.push_back(contentH);
-		maxH = std::max(maxH, h);
 	}
-	int topY = P(s, 26) + barH + 1 + P(s, 14) + panY;
-	topY = std::clamp(topY, -maxH + P(s, 80), c.h - P(s, 80));
+	int topY = P(s, 26) + barH + 1 + P(s, 14);
 
 	int x = startX;
 	for (size_t k = 0; k < vis.size(); ++k) {
@@ -2920,6 +2912,42 @@ ColumnsLayout computeColumnsLayout() {
 		c.colScrollY[ci] = col.scrollY;
 		L.columns.push_back(col);
 		x += colW + gap;
+	}
+
+	// 单个分类列的自由 XY 偏移（鼠标拖动列头到桌面任意位置；不改变分类顺序）
+	for (auto& col : L.columns) {
+		if (col.catIndex < 0 || col.catIndex >= (int)cats.size()) continue;
+		auto it = c.colFreeOffsets.find(cats[col.catIndex]);
+		if (it == c.colFreeOffsets.end()) continue;
+		int ox = it->second.x, oy = it->second.y;
+		if (ox == 0 && oy == 0) continue;
+		auto shiftCol = [&](c_rect& r) { r.l += ox; r.r += ox; r.t += oy; r.b += oy; };
+		shiftCol(col.rect); shiftCol(col.header); shiftCol(col.viewport);
+	}
+
+	// 整条界面（顶栏 + 全部竖列）作为一个整体刚性自由平移。
+	// 允许平移到任意方向浏览超屏内容，同时夹取保证至少留有一部分在屏幕内可见。
+	int minX = L.topBar.l, maxX = L.topBar.r, minY = L.topBar.t, maxY = L.topBar.b;
+	for (const auto& col : L.columns) {
+		minX = std::min(minX, col.rect.l);
+		maxX = std::max(maxX, col.rect.r);
+		minY = std::min(minY, col.rect.t);
+		maxY = std::max(maxY, col.rect.b);
+	}
+	int panX = (int)std::lround((float)c.panelOffsetX * pop);
+	int panY = (int)std::lround((float)c.panelOffsetY * pop);
+	int marginX = P(s, 80), marginY = P(s, 60);
+	int lowX = marginX - maxX, highX = c.w - marginX - minX;
+	int lowY = marginY - maxY, highY = c.h - marginY - minY;
+	panX = std::clamp(panX, lowX, highX);
+	panY = std::clamp(panY, lowY, highY);
+	if (panX != 0 || panY != 0) {
+		auto shift = [&](c_rect& r) { r.l += panX; r.r += panX; r.t += panY; r.b += panY; };
+		shift(L.topBar); shift(L.brand); shift(L.closeBtn); shift(L.modeBtn);
+		shift(L.filterBar); shift(L.filterAll); shift(L.filterActive); shift(L.searchBox);
+		for (auto& col : L.columns) {
+			shift(col.rect); shift(col.header); shift(col.viewport);
+		}
 	}
 	return L;
 }

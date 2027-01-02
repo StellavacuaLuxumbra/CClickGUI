@@ -210,11 +210,34 @@ const std::vector<SkinPreset>& skinPresets() {
 	return presets;
 }
 
+int findSkinIndex(const char* name) {
+	if (!name || !*name) return -1;
+	const auto& presets = skinPresets();
+	for (size_t i = 0; i < presets.size(); ++i)
+		if (presets[i].name == name) return (int)i;
+	return -1;
+}
+
 const SkinPreset* findSkinPreset(const char* name) {
-	if (!name || !*name) return nullptr;
-	for (const auto& p : skinPresets())
-		if (p.name == name) return &p;
-	return nullptr;
+	int idx = findSkinIndex(name);
+	return idx < 0 ? nullptr : &skinPresets()[(size_t)idx];
+}
+
+// 主题开放状态：默认仅启用第一套「流光·紫罗兰」，其余需要手动开启
+std::vector<bool>& skinEnabledFlags() {
+	static std::vector<bool> flags = [] {
+		std::vector<bool> f(skinPresets().size(), false);
+		if (!f.empty()) f[0] = true;
+		return f;
+	}();
+	return flags;
+}
+
+bool skinPresetEnabled(const SkinPreset& p) {
+	int idx = findSkinIndex(p.name.c_str());
+	if (idx < 0) return false;
+	auto& flags = skinEnabledFlags();
+	return idx < (int)flags.size() && flags[(size_t)idx];
 }
 
 void applyPreset(const SkinPreset& p) {
@@ -238,7 +261,7 @@ void applyPreset(const SkinPreset& p) {
 
 bool SetGuiSkinPreset(const char* presetName) {
 	const SkinPreset* p = findSkinPreset(presetName);
-	if (!p) return false;
+	if (!p || !skinPresetEnabled(*p)) return false;
 	applyPreset(*p);
 	return true;
 }
@@ -246,9 +269,41 @@ bool SetGuiSkinPreset(const char* presetName) {
 std::vector<std::string> GetGuiSkinPresetNames() {
 	std::vector<std::string> names;
 	const auto& presets = skinPresets();
+	const auto& flags = skinEnabledFlags();
+	for (size_t i = 0; i < presets.size() && i < flags.size(); ++i)
+		if (flags[i]) names.push_back(presets[i].name);
+	return names;
+}
+
+std::vector<std::string> GetAllGuiSkinPresetNames() {
+	std::vector<std::string> names;
+	const auto& presets = skinPresets();
 	names.reserve(presets.size());
 	for (const auto& p : presets) names.push_back(p.name);
 	return names;
+}
+
+bool EnableGuiSkinPreset(const char* presetName, bool enabled) {
+	int idx = findSkinIndex(presetName);
+	if (idx < 0) return false;
+	if (idx == 0 && !enabled) return false;   // 默认主题始终保持开启，保证至少有一套可用
+	auto& flags = skinEnabledFlags();
+	if (idx >= (int)flags.size()) flags.resize(skinPresets().size(), false);
+	flags[(size_t)idx] = enabled;
+	return true;
+}
+
+void EnableAllGuiSkinPresets(bool enabled) {
+	auto& flags = skinEnabledFlags();
+	flags.assign(skinPresets().size(), enabled);
+	if (!flags.empty()) flags[0] = true;      // 默认主题始终可用
+}
+
+bool IsGuiSkinPresetEnabled(const char* presetName) {
+	int idx = findSkinIndex(presetName);
+	if (idx < 0) return false;
+	auto& flags = skinEnabledFlags();
+	return idx < (int)flags.size() && flags[(size_t)idx];
 }
 
 bool SetGuiStyleMode(GuiStyleMode mode) {
@@ -257,10 +312,10 @@ bool SetGuiStyleMode(GuiStyleMode mode) {
 	int cw = g_currentColorway;
 	if (cw < 0 || cw >= (int)nc) cw = 0;
 	for (const auto& p : presets) {
-		if (p.mode == mode && p.colorway == cw) { applyPreset(p); return true; }
+		if (p.mode == mode && p.colorway == cw && skinPresetEnabled(p)) { applyPreset(p); return true; }
 	}
 	for (const auto& p : presets) {
-		if (p.mode == mode) { applyPreset(p); return true; }
+		if (p.mode == mode && skinPresetEnabled(p)) { applyPreset(p); return true; }
 	}
 	return false;
 }

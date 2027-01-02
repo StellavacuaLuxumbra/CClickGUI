@@ -6,8 +6,8 @@
 // ============================================================================
 #define CGUI_VERSION_MAJOR 3
 #define CGUI_VERSION_MINOR 5
-#define CGUI_VERSION_PATCH 0
-#define CGUI_VERSION_STRING "3.5.0"
+#define CGUI_VERSION_PATCH 1
+#define CGUI_VERSION_STRING "3.5.1"
 
 // ============================================================================
 //  CClickGUI 3.5 「NOVA / Canvas」— 现代化 C++20 ClickGUI 框架（Win32，GPU 渲染）
@@ -353,40 +353,17 @@ public:
 		return nullptr;
 	}
 	[[nodiscard]] std::vector<std::string> categories() const {
-		std::vector<std::string> base;
+		std::vector<std::string> out;
 		for (auto f : features) {
 			if (!f->visibleInClickGui) continue;
-			if (std::find(base.begin(), base.end(), f->category) == base.end())
-				base.push_back(f->category);
+			if (std::find(out.begin(), out.end(), f->category) == out.end())
+				out.push_back(f->category);
 		}
-		if (preferredOrder.empty()) return base;
-		// 应用鼠标拖动后的自定义分类顺序；新注册的分类自动追加在末尾
-		std::vector<std::string> out;
-		for (const auto& name : preferredOrder)
-			if (std::find(base.begin(), base.end(), name) != base.end() &&
-				std::find(out.begin(), out.end(), name) == out.end())
-				out.push_back(name);
-		for (const auto& name : base)
-			if (std::find(out.begin(), out.end(), name) == out.end()) out.push_back(name);
 		return out;
 	}
-	// 调整分类顺序（面板侧栏 / 竖条列头拖动排序），索引基于当前 categories()
-	void moveCategory(int from, int to) {
-		auto cats = categories();
-		if (cats.empty()) return;
-		from = std::clamp(from, 0, (int)cats.size() - 1);
-		to = std::clamp(to, 0, (int)cats.size() - 1);
-		if (from == to) return;
-		std::string moved = cats[from];
-		cats.erase(cats.begin() + from);
-		cats.insert(cats.begin() + to, moved);
-		preferredOrder = cats;
-	}
-	void resetCategoryOrder() { preferredOrder.clear(); }
 	[[nodiscard]] const std::vector<Feature*>& allFeatures() const { return features; }
 private:
 	std::vector<Feature*> features;
-	std::vector<std::string> preferredOrder;
 };
 
 // ============================================================================
@@ -443,8 +420,14 @@ CGUI_API std::vector<std::string> GetGuiStyleModeNames();
 
 // 皮肤 / 配色预设：6 种显示模式 × 10 套配色 = 60 套
 //（如「流光·紫罗兰」「霓虹·薄荷」「MC像素·星云」）
+// 默认仅开放「流光·紫罗兰」；其余主题需手动调用 EnableGuiSkinPreset /
+// EnableAllGuiSkinPresets 开启后才能应用。
 CGUI_API bool SetGuiSkinPreset(const char* presetName);
-CGUI_API std::vector<std::string> GetGuiSkinPresetNames();
+CGUI_API std::vector<std::string> GetGuiSkinPresetNames();        // 当前已开启的主题
+CGUI_API std::vector<std::string> GetAllGuiSkinPresetNames();     // 全部 60 套目录
+CGUI_API bool EnableGuiSkinPreset(const char* presetName, bool enabled = true);
+CGUI_API void EnableAllGuiSkinPresets(bool enabled = true);       // false 后仅保留默认主题
+CGUI_API bool IsGuiSkinPresetEnabled(const char* presetName);
 
 struct NotifyStyle {
 	unsigned int bg = CG_RGB(24, 26, 37), text = CG_RGB(244, 245, 251), accent = CG_RGB(139, 123, 255);

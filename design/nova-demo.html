@@ -1261,6 +1261,8 @@
   .skin-dock select:hover { background-color: rgba(255, 255, 255, .09); }
   .skin-dock select:focus { border-color: rgba(var(--accent-rgb), .55); }
   .skin-dock option, .skin-dock optgroup { background: #14161f; color: #eef0f7; }
+  .skin-dock .skin-unlock { display: flex; align-items: center; gap: 4px; white-space: nowrap; cursor: pointer; color: var(--faint); font-size: 10px; }
+  .skin-dock .skin-unlock input { accent-color: var(--accent); width: 12px; height: 12px; margin: 0; cursor: pointer; }
 
   /* ============================== 彗星式竖条多列模式 ============================== */
   .columns-view { display: none; }
@@ -1483,7 +1485,7 @@
         <div class="logo">C</div>
         <div>
           <div class="brand-name">CClickGUI <span class="nova-badge">NOVA</span></div>
-          <div class="brand-sub">v3.5 · NOVA</div>
+          <div class="brand-sub">v3.5.1 · NOVA</div>
         </div>
       </div>
 
@@ -1560,7 +1562,7 @@
 
       <footer class="foot">
         <span class="hint" id="hint">左键点击模块开关 · 点击右侧箭头展开设置</span>
-        <span class="engine">NOVA ENGINE · v3.5</span>
+        <span class="engine">NOVA ENGINE · v3.5.1</span>
       </footer>
     </main>
 
@@ -1602,6 +1604,7 @@
   <span class="skin-orb"></span>
   <span>主题风格</span>
   <select id="skinSelect" aria-label="主题皮肤"></select>
+  <label class="skin-unlock" title="默认仅开放流光·紫罗兰，手动开启全部 60 套"><input type="checkbox" id="skinUnlockAll" /> 全部主题</label>
 </div>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
@@ -2630,17 +2633,8 @@
   function initSkinSelect() {
     const sel = document.getElementById("skinSelect");
     if (!sel) return;
-    SKIN_FAMILIES.forEach((fam) => {
-      const group = document.createElement("optgroup");
-      group.label = fam.name;
-      SKIN_COLORWAYS.forEach((col) => {
-        const opt = document.createElement("option");
-        opt.value = fam.name + "·" + col.name;
-        opt.textContent = fam.name + "·" + col.name;
-        group.appendChild(opt);
-      });
-      sel.appendChild(group);
-    });
+    const unlockEl = document.getElementById("skinUnlockAll");
+    const defaultSkin = SKIN_FAMILIES[0].name + "·" + SKIN_COLORWAYS[0].name;
     const applyByName = (name) => {
       for (const fam of SKIN_FAMILIES) {
         for (const col of SKIN_COLORWAYS) {
@@ -2648,9 +2642,40 @@
         }
       }
     };
+    const rebuild = (preferName) => {
+      const prev = preferName || sel.value || defaultSkin;
+      const unlocked = !!(unlockEl && unlockEl.checked);
+      sel.innerHTML = "";
+      if (!unlocked) {
+        const opt = document.createElement("option");
+        opt.value = defaultSkin;
+        opt.textContent = defaultSkin;
+        sel.appendChild(opt);
+        sel.value = defaultSkin;
+        applyByName(defaultSkin);
+        return;
+      }
+      SKIN_FAMILIES.forEach((fam) => {
+        const group = document.createElement("optgroup");
+        group.label = fam.name;
+        SKIN_COLORWAYS.forEach((col) => {
+          const opt = document.createElement("option");
+          opt.value = fam.name + "·" + col.name;
+          opt.textContent = fam.name + "·" + col.name;
+          group.appendChild(opt);
+        });
+        sel.appendChild(group);
+      });
+      let exists = false;
+      for (const fam of SKIN_FAMILIES)
+        for (const col of SKIN_COLORWAYS)
+          if (fam.name + "·" + col.name === prev) exists = true;
+      sel.value = exists ? prev : defaultSkin;
+      applyByName(sel.value);
+    };
     sel.addEventListener("change", () => applyByName(sel.value));
-    sel.value = SKIN_FAMILIES[0].name + "·" + SKIN_COLORWAYS[0].name;
-    applyByName(sel.value);
+    if (unlockEl) unlockEl.addEventListener("change", () => rebuild());
+    rebuild(defaultSkin);
   }
 
   // ------- 启动 -------

@@ -453,13 +453,12 @@ bool isInteractive(int x, int y) {
 }
 
 // ----------------------------------------------------------------------------
-// 分类拖动排序（侧栏分类项 / 竖条模式列头）
+// 竖条模式：鼠标自由拖动单个分类列到桌面任意 XY 位置（不改变分类顺序）
 // ----------------------------------------------------------------------------
-static void beginCategoryDrag(GuiContext& c, int catIndex, bool columns, int x, int y) {
+static void beginCategoryDrag(GuiContext& c, int catIndex, int x, int y) {
 	auto cats = Registry::instance().categories();
 	if (catIndex < 0 || catIndex >= (int)cats.size()) return;
 	c.draggingCategory = true;
-	c.catDragColumns = columns;
 	c.catDragCurrent = catIndex;
 	c.catDragStartX = x;
 	c.catDragStartY = y;
@@ -468,41 +467,37 @@ static void beginCategoryDrag(GuiContext& c, int catIndex, bool columns, int x, 
 
 static void updateCategoryDrag(GuiContext& c, int x, int y) {
 	if (!c.draggingCategory) return;
+	int dx = x - c.catDragStartX, dy = y - c.catDragStartY;
+	if (dx == 0 && dy == 0) return;
+	c.catDragStartX = x;
+	c.catDragStartY = y;
 	auto cats = Registry::instance().categories();
-	if (cats.empty()) return;
-	c.catDragCurrent = std::clamp(c.catDragCurrent, 0, (int)cats.size() - 1);
-	std::string draggedName = cats[c.catDragCurrent];
-	std::string selName = (c.selCat >= 0 && c.selCat < (int)cats.size()) ? cats[c.selCat] : draggedName;
-	int target = c.catDragCurrent;
-	if (c.catDragColumns) {
-		ColumnsLayout L = computeColumnsLayout();
-		int best = INT_MAX;
-		for (const auto& col : L.columns) {
-			if (col.catIndex < 0 || col.catIndex >= (int)cats.size()) continue;
-			if (col.rect.contains(x, y)) { target = col.catIndex; break; }
-			int cx = (col.rect.l + col.rect.r) / 2;
-			int d = std::abs(x - cx);
-			if (d < best) { best = d; target = col.catIndex; }
-		}
-	} else {
-		GuiLayout L = computeLayout();
-		int stride = L.navItemH + L.navGap;
-		if (stride > 0) {
-			int rel = y - L.navTop + c.catScrollY;
-			target = rel < 0 ? 0 : rel / stride;
-			target = std::clamp(target, 0, (int)cats.size() - 1);
-		}
+	if (c.catDragCurrent < 0 || c.catDragCurrent >= (int)cats.size()) { c.draggingCategory = false; return; }
+	ColumnsLayout L = computeColumnsLayout();
+	const ColumnLayout* col = nullptr;
+	for (const auto& cc : L.columns) {
+		if (cc.catIndex == c.catDragCurrent) { col = &cc; break; }
 	}
-	if (target == c.catDragCurrent) return;
-	Registry::instance().moveCategory(c.catDragCurrent, target);
-	auto nc = Registry::instance().categories();
-	c.catDragCurrent = target;
-	for (int i = 0; i < (int)nc.size(); ++i) {
-		if (nc[i] == selName) { c.selCat = i; break; }
-	}
-	c.prevSelCat = c.selCat;
-	c.catSwitchT = 1.0f;
-	c.colScrollY.assign(nc.size(), 0);
+	if (!col) return;
+	const std::string& name = cats[c.catDragCurrent];
+	POINT& off = c.colFreeOffsets[name];
+	int oldL = col->rect.l, oldT = col->rect.t;
+	int colW = col->rect.width();
+	int headerH = col->header.height();
+	int baseL = oldL - (int)off.x;   // 自动槽位 + 整体平移（不含单个分类自由偏移）
+	int baseT = oldT - (int)off.y;
+	float s = L.s > 0.01f ? L.s : 1.0f;
+	// 允许拖到整个桌面的任意 XY：横向可部分移出屏幕但至少留 margin 可见，
+	// 纵向保证列头始终在屏幕内可再次抓取。
+	int margin = std::max(24, (int)std::lround(70.0f * s));
+	int minL = margin - colW;
+	int maxL = c.w - margin;
+	int minT = (int)std::lround(4.0f * s);
+	int maxT = std::max(minT, c.h - headerH - (int)std::lround(4.0f * s));
+	int desiredL = std::clamp(oldL + dx, minL, maxL);
+	int desiredT = std::clamp(oldT + dy, minT, maxT);
+	off.x = desiredL - baseL;
+	off.y = desiredT - baseT;
 }
 
 // ----------------------------------------------------------------------------
@@ -523,13 +518,11 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 		}
 		case WM_LBUTTONDOWN: {
 			int x = GET_X_LPARAM(lp), y = GET_Y_LPARAM(lp);
-			// 命中最上层命中区后决定是否开始分类拖动（侧栏分类项 / 竖条列头）
+			// 竖条模式：按住列表头开始自由拖动该分类列；侧栏分类项只做点击选中
 			for (auto it = c.hits.rbegin(); it != c.hits.rend(); ++it) {
 				if (!it->rect.contains(x, y)) continue;
-				if (it->type == GuiContext::Hit::SelectCat)
-					beginCategoryDrag(c, it->dir, false, x, y);
-				else if (it->type == GuiContext::Hit::DragCategory)
-					beginCategoryDrag(c, it->dir, true, x, y);
+				if (it->type == GuiContext::Hit::DragCategory)
+					beginCategoryDrag(c, it->dir, x, y);
 				break;
 			}
 			handleClick(x, y, 1);
